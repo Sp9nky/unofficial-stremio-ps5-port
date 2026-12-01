@@ -1,7 +1,11 @@
 #include "ui_sound.hpp"
 
+#include "hdmi_bitstream.h"
 #include "pcm_out.h"
 #include "util.h"
+
+#include <atomic>
+#include <thread>
 
 #ifdef PLATFORM_PS5
 #include "audio/mixer.hpp"
@@ -35,6 +39,28 @@ double min_gap_seconds(hui::audio::Cue cue)
     default:
         return 0.12;
     }
+}
+
+// Passthrough leaves the HDMI output in its bitstream mode after a video (sticky: the next episode in the same
+// format starts without the receiver switching again), and that mutes these sounds. Once no video has played for
+// this long, normal output comes back. On a thread of its own: the switch takes most of a second. (The sticky mode
+// is VLC-PS5's, github.com/kevnb/VLC branch hdmi-passthrough; the idle reset is new for this app's interface sounds.)
+const double kBitstreamIdleSeconds = 30.0;
+std::atomic<bool> bitstream_resetting{false};
+
+void reset_bitstream_when_idle()
+{
+    if (bitstream_resetting.load() || !hdmi_bitstream_on() || hdmi_bitstream_idle_seconds() < kBitstreamIdleSeconds)
+        return;
+    bitstream_resetting = true;
+    std::thread([] {
+        if (!AudioPort::player_wants.load())
+        {
+            dlog("sound: no video for %.0f s: HDMI back to normal output", kBitstreamIdleSeconds);
+            hdmi_bitstream_reset();
+        }
+        bitstream_resetting = false;
+    }).detach();
 }
 
 } // namespace
@@ -156,6 +182,8 @@ void UiSound::update(float dt)
         impl_->back_in = 0.4;
         return;
     }
+    if (enabled_)
+        reset_bitstream_when_idle();
     if (!impl_->open)
     {
         impl_->back_in -= dt;

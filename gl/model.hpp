@@ -51,6 +51,8 @@ struct Prefs
     std::string audio_langs = "eng"; // preferred audio track; "-": none (the file's own default track)
     bool autoplay_next = true;
     bool ui_sounds = true; // the interface's soft sounds
+    bool passthrough = false; // Dolby and DTS go to the audio system untouched (src/hdmi_bitstream.h)
+    int passthrough_delay_ms = 0; // the audio system's own decoding time, made up for while it decodes
     bool match_refresh = true; // on a VRR link, present at a multiple of the video's frame rate (gl/vrr.cpp)
     std::vector<std::string> extra_addons;
     std::string auth_key, user_email;

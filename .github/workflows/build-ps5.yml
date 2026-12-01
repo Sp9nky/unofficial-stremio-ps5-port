@@ -1,0 +1,35 @@
+# Builds the PS5 title the way build.sh does, on a GitHub runner, after the passthrough tests. The .ffpfsc image and
+# the folder come out as an artifact to copy to /data/homebrew/.
+name: Build PS5 title
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [hdmi-passthrough]
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Passthrough tests (decisions, and the packer against ffmpeg's spdif muxer)
+        run: |
+          # man-db's index rebuild after each package was most of this step's 16 minutes.
+          sudo rm -f /var/lib/man-db/auto-update
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-18 pkg-config ffmpeg \
+            libavformat-dev libavcodec-dev libavutil-dev
+          bash tools/tests/run_spdif_pack_test.sh
+
+      - name: Build
+        run: bash build.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PPSA77711
+          path: |
+            dist/PPSA77711.ffpfsc
+            dist/PPSA77711
+          if-no-files-found: error

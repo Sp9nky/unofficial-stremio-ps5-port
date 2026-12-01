@@ -452,6 +452,8 @@ void Session::watch_start(const std::string &url, const std::vector<std::string>
     o.headers = headers;
     o.start = start;
     o.audio_langs = pref_langs(prefs_.audio_langs);
+    o.passthrough = prefs_.passthrough;
+    o.passthrough_delay_ms = prefs_.passthrough_delay_ms;
     player_.open(o);
 
     playing.title = title;

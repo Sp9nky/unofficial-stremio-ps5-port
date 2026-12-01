@@ -186,6 +186,68 @@ Fewer buffering stops:
 - **Profiles**: one Stremio account per person, chosen on a Who's watching? screen.
 - **Updates inside the app**: it finds, downloads, verifies and installs new versions.
 - **One native app**: no launcher, no payload sender and no server needed.
+- **Passthrough audio** (testing): Dolby Digital, Dolby Digital Plus, TrueHD (Atmos included), DTS and DTS-HD go
+  to your audio system (AV receiver, soundbar, TV…) untouched, for it to decode. See [Passthrough audio](#passthrough-audio).
+
+## Passthrough audio
+
+Normally the app decodes a video's sound and sends it to the TV as stereo PCM. That loses the surround channels,
+and Atmos with them. With **passthrough**, Dolby and DTS go over HDMI untouched, and your audio system (AV receiver,
+soundbar, TV…) decodes them, Atmos included.
+
+**Turning it on:** Settings › **Passthrough audio (audio system decodes)**. It takes effect from the next video you start.
+
+| The video's sound | Goes out as |
+|---|---|
+| Dolby Digital (AC-3) | Dolby Digital |
+| Dolby Digital Plus (E-AC-3), Atmos included | Dolby Digital Plus |
+| Dolby TrueHD, Atmos included | Dolby TrueHD (MAT) |
+| DTS | DTS |
+| DTS-HD (HRA, MA) | DTS-HD, or its DTS core for an audio system that only lists DTS |
+| Anything else (AAC, Opus, FLAC, MP3, DTS Express, 44.1 kHz audio…) | Decoded, as without passthrough |
+
+A format only goes out as passthrough if your audio system says it can decode it: each time a video starts,
+the app asks the console for the sink's EDID (the formats an HDMI device lists). Anything it doesn't list is decoded,
+so a video never plays silent because of passthrough. With the PS5 in a TV and the audio system on the TV's eARC port,
+the TV passes the audio system's list on; a switch or dock in between may cut it down to its own.
+
+**While the audio system decodes:**
+
+- **Volume** is your audio system's (its remote, or the TV's through HDMI-CEC).
+- **Passthrough delay** (Settings, 0–500 ms) makes up for the time the audio system takes to decode. Start at 0 and raise
+  it if voices come after lips.
+- **The HDMI mode is sticky.** Receivers get confused by format changes in quick succession, so the console stays in
+  the bitstream mode between videos of the same format (the next episode starts without a new handshake). It goes
+  back to normal output when a video has to be decoded, when you exit the app, or after 30 seconds without a video
+  when interface sounds are on (they're muted while the bitstream mode is on). A change gives the receiver a short
+  settle time, so a video that changes the format can take a second or two longer to start.
+- **Switching the audio track** to one of another format switches the output too (a short pause).
+
+**How it works.** FFmpeg's `spdif` muxer packs the compressed frames as **IEC 61937** bursts, the standard way
+compressed audio travels inside HDMI's PCM channels (`src/spdif_pack.cpp`). They go to the console's bitstream ports
+in the order Sony's own media apps use (`src/hdmi_bitstream.cpp`):
+
+| Format | Console API and mode | Port |
+|---|---|---|
+| Dolby Digital | `sceAudioOutExOpen` mode 0 | 16-bit stereo, 48 kHz |
+| DTS | Ex mode 2 | 16-bit stereo, 48 kHz |
+| Dolby Digital Plus | Ex mode 3 | 16-bit stereo, 192 kHz |
+| DTS-HD | Ex mode 4 | 16-bit stereo, 192 kHz |
+| Dolby TrueHD | `sceAudioOutSysOpen` mode 5 | 16-bit 8-channel, 192 kHz |
+
+The bursts take the place of the PCM in the player's audio queue, which stays the master clock, so lip sync works as
+before. The decisions (EDID parsing, which format goes out how, ports, when the mode changes) are in
+`src/passthrough.c`, shared with [VLC-PS5's passthrough](https://github.com/kevnb/VLC/tree/hdmi-passthrough).
+`bash tools/tests/run_spdif_pack_test.sh` checks them and the packer on a PC (the packer's output against
+`ffmpeg -f spdif`, byte for byte).
+
+**If something's wrong,** look in the app's log for `passthrough: sink "…" lists …`: the formats the console sees.
+The CEA-861 coding types are 2 AC-3, 7 DTS, 10 E-AC-3, 11 DTS-HD and 12 TrueHD/MAT. If one is missing, the TV, a
+dock or the HDMI port isn't passing it on. If the audio system shows the wrong format or stays silent after many format
+changes, restart it (a known receiver-side behaviour).
+
+The console side follows [PS5-Audio-Passthrough-Research](https://github.com/sainsaji/PS5-Audio-Passthrough-Research),
+which found and verified these calls on firmware 12.70.
 
 ## Requirements
 

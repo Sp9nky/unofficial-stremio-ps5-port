@@ -8,6 +8,7 @@
 #include "core/input.hpp"
 #include "dynamic_font.hpp"
 #include "gfx/renderer.hpp"
+#include "hdmi_bitstream.h"
 #include "hwdec_ps5.h"
 #include "platform/ps5/display_egl.hpp"
 #include "platform/ps5/pad.hpp"
@@ -185,7 +186,12 @@ int main()
         env.clock = session.clock;
         shell.update(input, dt);
         if (session.wants_exit())
+        {
+            // A passthrough mode left on (sticky) would stay on the console's HDMI output after the app.
+            if (hdmi_bitstream_on())
+                hdmi_bitstream_reset();
             sys::quit();
+        }
 
         // HDR: the console's scan-out follows what is playing (an HDR10 or HLG video on an HDR link); decided
         // before the frame is built, so the shell knows whether the video goes through the HDR pass.

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "pcm_out.h"
+#include "spdif_pack.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -47,6 +48,11 @@ public:
 		// A direct link (not the streaming server): a big file may be
 		// downloaded over several connections (netstream.h).
 		bool parallel = false;
+		// HDMI passthrough: Dolby and DTS go to the audio system untouched, for it to decode, when it says
+		// it can (its EDID). Everything else is decoded as usual.
+		bool passthrough = false;
+		// The audio system's own decoding time, made up for while it decodes (0..PT_DELAY_MAX_MS).
+		int passthrough_delay_ms = 0;
 	};
 	enum class State { Idle, Opening, Playing, Ended, Failed };
 
@@ -170,6 +176,12 @@ private:
 	void planes_from_av(const AVFrame* frame, Frame& f);
 	std::string colour_label_, colour_warning_;
 	void audio_thread();
+	// Passthrough: the bitstream a stream goes out as on this sink (PT_NONE: decode it).
+	pt_kind passthrough_kind(int stream);
+	// Opens the audio output for a stream: passthrough when it can, else PCM.
+	void open_audio_output(int stream);
+	// A track switch that changes the output (PCM <-> passthrough, or another bitstream).
+	void reopen_audio_output(int stream);
 	void fail(const std::string& msg);
 	bool open_stream_codec(int stream, AVCodecContext** out);
 	void handle_subtitle_packet(AVPacket* pkt);
@@ -231,6 +243,7 @@ private:
 
 	// Audio
 	PcmOut pcm_;
+	SpdifPack spdif_;  // passthrough: packs the audio stream's packets as IEC 61937 bursts
 	SwrContext* swr_ = nullptr;
 	std::mutex clock_m_;
 	double audio_end_pts_ = -1;  // pts at the end of what's queued for output

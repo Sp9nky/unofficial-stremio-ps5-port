@@ -33,6 +33,8 @@ enum SettingIndex
     kAutoSubs,
     kSubSize,
     kAudioLangs,
+    kPassthrough,
+    kPassthroughDelay,
     kAutoplay,
     kUiSounds,
     kVrr,
@@ -157,6 +159,9 @@ void Session::load_prefs()
             prefs_.audio_langs = "eng";
         prefs_.autoplay_next = jbool(j, "autoplay_next", prefs_.autoplay_next);
         prefs_.ui_sounds = jbool(j, "ui_sounds", prefs_.ui_sounds);
+        prefs_.passthrough = jbool(j, "passthrough", prefs_.passthrough);
+        prefs_.passthrough_delay_ms =
+            std::clamp(static_cast<int>(jnum(j, "passthrough_delay_ms", prefs_.passthrough_delay_ms)), 0, 500);
         prefs_.match_refresh = jbool(j, "match_refresh", prefs_.match_refresh);
         prefs_.auth_key = jstr(j, "auth_key");
         prefs_.user_email = jstr(j, "user_email");
@@ -180,6 +185,8 @@ json Session::prefs_json(const Prefs &p)
     j["audio_languages"] = p.audio_langs;
     j["autoplay_next"] = p.autoplay_next;
     j["ui_sounds"] = p.ui_sounds;
+    j["passthrough"] = p.passthrough;
+    j["passthrough_delay_ms"] = p.passthrough_delay_ms;
     j["match_refresh"] = p.match_refresh;
     j["extra_addons"] = p.extra_addons;
     j["auth_key"] = p.auth_key;
@@ -468,6 +475,13 @@ void Session::refresh_settings()
     set(kSubSize, Kind::value, "Subtitle size", size_label(prefs_.sub_size), "How large subtitles are drawn over the video.");
     set(kAudioLangs, Kind::value, "Audio languages", prefs_.audio_langs == "-" ? "File default" : prefs_.audio_langs,
         "Preferred audio track language, in order, for example \"eng\" or \"gre, eng\". Type - to use the file's own default track.");
+    set(kPassthrough, Kind::toggle, "Passthrough audio (audio system decodes)", "",
+        "Dolby Digital, Dolby Digital Plus, TrueHD (Atmos included), DTS and DTS-HD go to your audio system "
+        "untouched, for it to decode. Only formats it says it can decode; everything else plays as usual. Volume is "
+        "then your audio system's. From the next video you start.",
+        prefs_.passthrough);
+    set(kPassthroughDelay, Kind::value, "Passthrough delay", std::to_string(prefs_.passthrough_delay_ms) + " ms",
+        "With passthrough: the time your audio system takes to decode. Raise it if voices come after lips.");
     set(kAutoplay, Kind::toggle, "Play next episode automatically", "", "Start the next episode when one ends.",
         prefs_.autoplay_next);
     set(kUiSounds, Kind::toggle, "Interface sounds", "", "A soft sound when you move around, go back or switch page.", prefs_.ui_sounds);
@@ -605,6 +619,30 @@ void Session::settings_activate(int row)
         save_prefs();
         cue(hui::audio::Cue::toggle);
         break;
+    case kPassthrough:
+        prefs_.passthrough = !prefs_.passthrough;
+        save_prefs();
+        cue(hui::audio::Cue::toggle);
+        break;
+    case kPassthroughDelay:
+    {
+        static const int delays[] = {0, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500};
+        std::vector<std::string> labels;
+        int cur = 0;
+        for (int i = 0; i < static_cast<int>(sizeof(delays) / sizeof(delays[0])); i++)
+        {
+            labels.push_back(std::to_string(delays[i]) + " ms");
+            if (delays[i] == prefs_.passthrough_delay_ms)
+                cur = i;
+        }
+        open_dropdown("Passthrough delay", labels, cur, [this](int i) {
+            prefs_.passthrough_delay_ms = delays[i];
+            save_prefs();
+            cue(hui::audio::Cue::saved);
+            refresh_settings();
+        });
+        break;
+    }
     case kUpdates:
         update_check(true);
         break;

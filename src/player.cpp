@@ -19,6 +19,7 @@ extern "C" {
 #include <thread>
 
 #include "audio_pick.h"
+#include "hdmi_bitstream.h"
 #include "http.h"
 #include "netstream.h"
 #include "stremio.h"
@@ -26,7 +27,6 @@ extern "C" {
 #include "util.h"
 
 static const int kOutRate = 48000;
-static const int kOutBytesPerSec = kOutRate * 2 * 2;  // s16 stereo
 static const double kMaxQueuedAudio = 0.35;            // seconds kept queued for output
 // Seconds buffered before playback starts. Each time the download falls
 // behind and playback has to stop, the next wait is longer (up to 30 s), so a
@@ -437,9 +437,7 @@ void Player::demux_run() {
 		if (fr.num > 0 && fr.den > 0) fps_ = av_q2d(fr);
 	}
 
-	if (as >= 0) {
-		if (!pcm_.open()) dlog("player: can't open the audio output");
-	}
+	if (as >= 0) open_audio_output(as);
 
 	dlog("player: %s, %.0fs, video #%d %s, audio #%d %s", fmt_->iformat->name, duration_, vs,
 	     vs >= 0 ? avcodec_get_name(fmt_->streams[vs]->codecpar->codec_id) : "-", as,
@@ -565,6 +563,7 @@ void Player::demux_run() {
 		sws_ = nullptr;
 	}
 	if (swr_) swr_free(&swr_);
+	spdif_.close();
 	avformat_close_input(&fmt_);
 	video_stream_ = audio_stream_ = -1;
 }
@@ -1061,7 +1060,65 @@ bool Player::video_thread_hw() {
 
 double Player::queued_audio_seconds() const {
 	if (!pcm_.is_open()) return 0;
-	return double(pcm_.queued_bytes()) / kOutBytesPerSec;
+	return double(pcm_.queued_bytes()) / pcm_.bytes_per_sec();
+}
+
+// Passthrough. Source: the codec mapping and the 48 kHz rule follow VLC-PS5's ps5aout.c StartBitstream(), the
+// track's decision is src/passthrough.c's pt_kind_for() (both from https://github.com/kevnb/VLC/blob/98da12cce6740b0f483beb101f49cd041493495d/ps5/modules/ps5aout.c).
+pt_kind Player::passthrough_kind(int stream) {
+	if (!opts_.passthrough || !fmt_ || stream < 0 || stream >= int(fmt_->nb_streams)) return PT_NONE;
+	const AVCodecParameters* p = fmt_->streams[stream]->codecpar;
+	pt_codec codec;
+	switch (p->codec_id) {
+	case AV_CODEC_ID_AC3: codec = PT_CODEC_AC3; break;
+	case AV_CODEC_ID_EAC3: codec = PT_CODEC_EAC3; break;
+	case AV_CODEC_ID_TRUEHD: case AV_CODEC_ID_MLP: codec = PT_CODEC_TRUEHD; break;
+	case AV_CODEC_ID_DTS:
+		// DTS Express (a lossy secondary track) has no core to send: decoded.
+		if (p->profile == AV_PROFILE_DTS_EXPRESS) return PT_NONE;
+		codec = (p->profile == AV_PROFILE_DTS_HD_HRA || p->profile == AV_PROFILE_DTS_HD_MA ||
+		         p->profile == AV_PROFILE_DTS_HD_MA_X || p->profile == AV_PROFILE_DTS_HD_MA_X_IMAX)
+		            ? PT_CODEC_DTSHD
+		            : PT_CODEC_DTS;
+		break;
+	default: return PT_NONE;
+	}
+	// The ports run at multiples of 48 kHz: 44.1 kHz streams are decoded.
+	if (p->sample_rate <= 0 || p->sample_rate % 48000 != 0) {
+		dlog("player: passthrough: %s at %d Hz is decoded", avcodec_get_name(p->codec_id), p->sample_rate);
+		return PT_NONE;
+	}
+	// What the audio system says it decodes, asked each time (it may have been switched since).
+	pt_sink sink;
+	if (!hdmi_bitstream_sink(&sink)) return PT_NONE;
+	pt_kind kind = pt_kind_for(codec, &sink);
+	if (kind == PT_NONE)
+		dlog("player: passthrough: the sink doesn't list %s, decoding it", avcodec_get_name(p->codec_id));
+	return kind;
+}
+
+void Player::open_audio_output(int stream) {
+	pt_kind kind = passthrough_kind(stream);
+	if (kind != PT_NONE) {
+		if (spdif_.open(fmt_->streams[stream]->codecpar, kind) && pcm_.open_bitstream(kind)) {
+			dlog("player: passthrough: audio #%d %s goes out as %s", stream,
+			     avcodec_get_name(fmt_->streams[stream]->codecpar->codec_id), pt_kind_name(kind));
+			return;
+		}
+		spdif_.close();
+		dlog("player: passthrough: %s refused, decoding instead", pt_kind_name(kind));
+	}
+	if (!pcm_.open()) dlog("player: can't open the audio output");
+}
+
+void Player::reopen_audio_output(int stream) {
+	// PCM to PCM needs nothing: the decoder follows the switch as before.
+	if (pcm_.kind() == PT_NONE && passthrough_kind(stream) == PT_NONE) return;
+	dlog("player: audio #%d: changing the audio output", stream);
+	pcm_.close();
+	spdif_.close();
+	open_audio_output(stream);
+	apply_run_state();
 }
 
 void Player::audio_thread() {
@@ -1073,12 +1130,81 @@ void Player::audio_thread() {
 	int swr_rate = 0, swr_fmt = -1;
 	AVChannelLayout swr_layout;
 	memset(&swr_layout, 0, sizeof(swr_layout));
+	// Passthrough: the stream the output was opened for, and the time base of the bursts queued since the last
+	// seek (the first packet's time plus the bytes queued since, at the carrier's byte rate).
+	int out_stream = audio_stream_;
+	double pt_anchor = -1, pt_bytes = 0;
+	std::vector<uint8_t> bursts;
 
 	while (!abort_) {
 		int s = 0;
 		int r = aq_.get(&pkt, &s, 50);
 		if (abort_) break;
 		if (r == 0) continue;
+		// Passthrough (new for this app: VLC-PS5 gets its timing from VLC's clock, this player's clock is its audio
+		// queue, so the bursts are timed by their byte count at the carrier's rate).
+		// Another track: the output may have to change (to or from passthrough).
+		if (r == 1 && pkt->stream_index != out_stream) {
+			out_stream = pkt->stream_index;
+			reopen_audio_output(out_stream);
+			pt_anchor = -1;
+			pt_bytes = 0;
+		}
+		if (pcm_.kind() != PT_NONE) {
+			// Passthrough: no decoding, the packets are packed as they are for the audio system to decode.
+			if (r == -1) {
+				audio_drained_ = true;
+				delay_ms(10);
+				continue;
+			}
+			if (s != serial) {
+				// A seek: the packer starts again (TrueHD and E-AC-3 bursts are built over several packets).
+				serial = s;
+				audio_drained_ = false;
+				pt_anchor = -1;
+				pt_bytes = 0;
+				spdif_.open(fmt_->streams[out_stream]->codecpar, pcm_.kind());
+			}
+			const double tb = av_q2d(fmt_->streams[pkt->stream_index]->time_base);
+			const double pts = to_sec(pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts, tb);
+			const double dur = pkt->duration > 0 ? pkt->duration * tb : 0;
+			const double drop = adrop_;
+			if (drop >= 0) {
+				if (pts >= 0 && pts + dur < drop) {
+					av_packet_free(&pkt);
+					continue;
+				}
+				adrop_ = -1;
+			}
+			bursts.clear();
+			const bool packed = spdif_.pack(pkt, bursts);
+			av_packet_free(&pkt);
+			if (!packed) {
+				dlog("player: passthrough: a packet was refused at %.2f s", pts);
+				continue;
+			}
+			if (bursts.empty()) {
+				if (pt_anchor < 0 && pts >= 0) pt_anchor = pts;  // TrueHD: its first burst comes later
+				continue;
+			}
+			// Keep the output queue short so the clock (and seeking) stay responsive.
+			while (!abort_ && aq_.serial() == serial && queued_audio_seconds() > kMaxQueuedAudio) delay_ms(5);
+			if (abort_) break;
+			std::lock_guard<std::mutex> lock(clock_m_);
+			if (aq_.serial() != serial) continue;
+			const double rate = pcm_.bytes_per_sec();
+			if (pt_anchor < 0) pt_anchor = pts >= 0 ? pts : std::max(0.0, audio_end_pts_);
+			// Bursts are always whole, so bytes are time; a gap in the stream (a lost packet) moves the anchor.
+			const double expected = pt_anchor + pt_bytes / rate;
+			if (pts >= 0 && std::fabs(pts - expected) > 0.5) {
+				dlog("player: passthrough: %.2f s off at %.2f s, resyncing", pts - expected, pts);
+				pt_anchor += pts - expected;
+			}
+			pcm_.queue(bursts.data(), bursts.size());
+			pt_bytes += double(bursts.size());
+			audio_end_pts_ = pt_anchor + pt_bytes / rate;
+			continue;
+		}
 		std::unique_lock<std::mutex> alock(actx_m_);
 		if (!actx_) {
 			if (r == 1) av_packet_free(&pkt);
@@ -1181,6 +1307,12 @@ double Player::clock_locked() {
 	if (audio_stream_ >= 0 && pcm_.is_open()) {
 		if (audio_end_pts_ < 0) return wall_base_pts_;
 		double latency = 1024.0 / kOutRate;
+		if (pcm_.kind() != PT_NONE) {
+			// The grain playing plus the one queued, and the audio system's own decoding time.
+			const pt_carrier c = pt_carrier_for(pcm_.kind());
+			latency = 2.0 * c.grain_frames / c.rate +
+			          std::clamp(opts_.passthrough_delay_ms, 0, int(PT_DELAY_MAX_MS)) / 1000.0;
+		}
 		return std::max(0.0, audio_end_pts_ - queued_audio_seconds() - latency);
 	}
 	if (!wall_running_) return wall_base_pts_;
@@ -1422,7 +1554,10 @@ std::string Player::codec_summary() const {
 		parts.push_back(c + " " + std::to_string(p->width) + "x" + std::to_string(p->height) +
 		                (hw_active_ ? " (hardware)" : " (software)") + (colour_label_.empty() ? "" : " · " + colour_label_));
 	}
-	if (as >= 0) parts.push_back(track_label(as));
+	if (as >= 0) {
+		const pt_kind k = pcm_.kind();
+		parts.push_back(track_label(as) + (k != PT_NONE ? std::string(" (passthrough: ") + pt_kind_name(k) + ")" : ""));
+	}
 	return join(parts, " · ");
 }
 
