@@ -2,21 +2,22 @@
 // you press "Update now". The loader runs it outside the app's sandbox and gives it the connection as its
 // standard input and output; the app and the helper talk over that connection.
 //
-// The app cannot replace its own image: it runs from it, and its sandbox cannot write to /data/homebrew.
-// This program can. It receives the new image, checks it, waits until the app has closed, and swaps the
-// file in one rename, then deletes the old image (set aside as <title>.ffpfsc.old). It writes what it does to
-// /data/stremio-update.log, and tells you the result in a console notification.
+// The app cannot replace itself: its sandbox cannot write to /data/homebrew. This program can. It receives
+// the new release's .zip, checks and unpacks it, waits until the app has closed, and puts the folder in place
+// of the installed .ffpfsc image or folder (updater/install.h). The old version is kept in
+// /data/stremio-update/. It writes what it does to /data/stremio-update.log, and tells you the result in a
+// console notification.
 //
-// What the app sends (lines end with \n):    SXU1, title id, the app's process id, size, SHA-256, version name
+// What the app sends (lines end with \n):    SXU2, title id, the app's process id, size, SHA-256, version name
 // What the helper answers:                    ready  (or: fail <why>)
-// The app then sends the image as pieces: a 4-byte big-endian length, then that many bytes; length 0 ends.
+// The app then sends the zip as pieces: a 4-byte big-endian length, then that many bytes; length 0 ends.
 // The helper answers:                         staged  (or: fail <why>)
 // The app sends:                              apply
 // The helper answers:                         applying
 // ...the app closes, and the helper does the swap.
 
 #include "../src/sha256.h"
-#include "update_target.h"
+#include "install.h"
 
 #include <cerrno>
 #include <csignal>
@@ -43,9 +44,16 @@ extern "C"
 namespace
 {
 
-constexpr const char *kDir = "/data/homebrew";
-constexpr const char *kLogPath = "/data/stremio-update.log";
-constexpr std::uint64_t kMaxImage = 600ull << 20;
+// The folders can be overridden to run the helper on a PC (tools/tests).
+#ifndef SXU_HOME_DIR
+#define SXU_HOME_DIR "/data/homebrew"
+#define SXU_WORK_DIR "/data/stremio-update"
+#define SXU_LOG_PATH "/data/stremio-update.log"
+#endif
+constexpr const char *kDir = SXU_HOME_DIR;
+constexpr const char *kWork = SXU_WORK_DIR;
+constexpr const char *kLogPath = SXU_LOG_PATH;
+constexpr std::uint64_t kMaxDownload = 600ull << 20;
 
 void say(const char *fmt, ...)
 {
@@ -165,29 +173,13 @@ std::vector<std::string> title_mounts(const std::string &title, bool log_all)
     return found;
 }
 
-std::string list_images()
-{
-    std::string names;
-    if (DIR *d = opendir(kDir))
-    {
-        while (const dirent *e = readdir(d))
-        {
-            const std::string n = e->d_name;
-            if (n.size() > 7 && n.compare(n.size() - 7, 7, ".ffpfsc") == 0)
-                names += (names.empty() ? "" : ", ") + n;
-        }
-        closedir(d);
-    }
-    return names.empty() ? "none" : names;
-}
-
 } // namespace
 
 int main()
 {
     std::signal(SIGPIPE, SIG_IGN);
     std::string magic, title, pid_text, size_text, sha, version;
-    if (!read_line(magic) || magic != "SXU1" || !read_line(title) || !read_line(pid_text) || !read_line(size_text) || !read_line(sha) ||
+    if (!read_line(magic) || magic != "SXU2" || !read_line(title) || !read_line(pid_text) || !read_line(size_text) || !read_line(sha) ||
         !read_line(version))
     {
         say("bad request");
@@ -196,33 +188,38 @@ int main()
     const long pid = std::strtol(pid_text.c_str(), nullptr, 10);
     const std::uint64_t size = std::strtoull(size_text.c_str(), nullptr, 10);
     say("update to %s requested for %s (app pid %ld, %llu bytes)", version.c_str(), title.c_str(), pid, static_cast<unsigned long long>(size));
-    if (!valid_title(title) || sha.size() != 64 || size == 0 || size > kMaxImage || pid <= 1)
+    if (!valid_title(title) || sha.size() != 64 || size == 0 || size > kMaxDownload || pid <= 1)
     {
         fail("The update request was not valid");
         return 1;
     }
-    const std::string image = std::string(kDir) + "/" + title + ".ffpfsc";
-    const std::string staged = image + ".new";
-    const std::string old = image + ".old";
     const std::string blocker = sxu::update_blocker(kDir, title);
     if (!blocker.empty())
     {
-        say("cannot update %s (images in %s: %s)", title.c_str(), kDir, list_images().c_str());
+        say("cannot update %s in %s", title.c_str(), kDir);
         fail(blocker);
         return 1;
     }
+    mkdir(kWork, 0777);
+    const std::string staged = std::string(kWork) + "/download.zip";
+    const std::string unpacked = std::string(kWork) + "/new";
+    const auto discard = [&]() {
+        unlink(staged.c_str());
+        sxu::remove_tree(unpacked, kWork);
+    };
+    discard();
+    // room for the zip, the unpacked folder and the kept old version
     struct statfs fs;
-    if (statfs(kDir, &fs) == 0 && static_cast<std::uint64_t>(fs.f_bavail) * static_cast<std::uint64_t>(fs.f_bsize) < size + (32ull << 20))
+    if (statfs(kWork, &fs) == 0 &&
+        static_cast<std::uint64_t>(fs.f_bavail) * static_cast<std::uint64_t>(fs.f_bsize) < size * 6 + (64ull << 20))
     {
         fail("There is not enough free space on the console for the update");
         return 1;
     }
-    unlink(staged.c_str());
-    unlink(old.c_str());
-    const int out = open(staged.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0777);
+    const int out = open(staged.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (out < 0)
     {
-        fail(std::string("Could not write to ") + kDir + " (" + std::strerror(errno) + ")");
+        fail(std::string("Could not write to ") + kWork + " (" + std::strerror(errno) + ")");
         return 1;
     }
     reply("ready");
@@ -237,7 +234,7 @@ int main()
         {
             say("the app went away during the download");
             close(out);
-            unlink(staged.c_str());
+            discard();
             return 1;
         }
         const std::uint32_t length = (std::uint32_t(head[0]) << 24) | (std::uint32_t(head[1]) << 16) | (std::uint32_t(head[2]) << 8) | head[3];
@@ -247,7 +244,7 @@ int main()
         {
             fail("The download could not be saved");
             close(out);
-            unlink(staged.c_str());
+            discard();
             return 1;
         }
         hash.add(piece.data(), length);
@@ -259,17 +256,29 @@ int main()
     if (got != size || digest != sha)
     {
         fail("The download does not match its checksum");
-        unlink(staged.c_str());
+        discard();
         return 1;
     }
     say("received and verified: %llu bytes, sha256 %s", static_cast<unsigned long long>(got), digest.c_str());
+
+    std::string error = sxu::unpack(staged, kWork, title);
+    if (error.empty())
+        error = sxu::check_unpacked(unpacked + "/" + title, title);
+    unlink(staged.c_str());
+    if (!error.empty())
+    {
+        fail(error);
+        discard();
+        return 1;
+    }
+    say("unpacked and checked");
     reply("staged");
 
     std::string command;
     if (!read_line(command) || command != "apply")
     {
         say("cancelled before apply");
-        unlink(staged.c_str());
+        discard();
         return 0;
     }
     reply("applying");
@@ -283,7 +292,7 @@ int main()
         if (waited_ms >= 120000)
         {
             say("the app did not close");
-            unlink(staged.c_str());
+            discard();
             notify("Stremio was not updated: it did not close in time. Nothing was changed.");
             return 1;
         }
@@ -293,7 +302,7 @@ int main()
     say("the app closed after %d ms", waited_ms);
     usleep(2000 * 1000);
 
-    // Still mounted? Ask for the image to be unmounted (a plain request: it fails if anything is using it).
+    // Still mounted? Ask for it to be unmounted (a plain request: it fails if anything is using it).
     std::vector<std::string> mounted = title_mounts(title, false);
     for (int attempt = 0; attempt < 5 && !mounted.empty(); ++attempt)
     {
@@ -306,31 +315,16 @@ int main()
         mounted = title_mounts(title, false);
     }
 
-    if (rename(image.c_str(), old.c_str()) != 0)
+    error = sxu::swap_in(kDir, kWork, title);
+    if (!error.empty())
     {
-        say("could not move the old image aside: %s", std::strerror(errno));
-        unlink(staged.c_str());
-        notify("Stremio was not updated: the old image could not be moved. Nothing was changed.");
+        say("swap failed: %s", error.c_str());
+        discard();
+        notify("Stremio was not updated: " + error + ". The old version is still installed.");
         return 1;
     }
-    if (rename(staged.c_str(), image.c_str()) != 0)
-    {
-        say("could not put the new image in place: %s", std::strerror(errno));
-        rename(old.c_str(), image.c_str());
-        unlink(staged.c_str());
-        notify("Stremio was not updated: the new image could not be put in place. The old one is back.");
-        return 1;
-    }
-    chmod(image.c_str(), 0777);
-    // The new image is in place: the old one is no longer needed. If it is still mounted, its space comes back
-    // once it is unmounted (the next restart at the latest).
-    if (unlink(old.c_str()) == 0)
-        say("deleted the old image %s", old.c_str());
-    else
-        say("could not delete the old image %s: %s", old.c_str(), std::strerror(errno));
-    say("done: %s is now version %s", image.c_str(), version.c_str());
+    say("done: %s/%s is now version %s (old version kept in %s)", kDir, title.c_str(), version.c_str(), kWork);
     title_mounts(title, true);
-    notify("Stremio was updated to " + version + ". Open it again." +
-           (mounted.empty() ? "" : " If the old version opens, restart the console once."));
+    notify("Stremio was updated to " + version + ". Wait a moment, then open it. If it does not start, restart the console.");
     return 0;
 }

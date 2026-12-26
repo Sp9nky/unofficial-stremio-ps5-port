@@ -1,13 +1,15 @@
-// Updating the app. The check asks GitHub for the newest release of the repository; on "Update now" the
-// app downloads that release's image and hands it, piece by piece, to a helper program that the console's
-// payload loader runs outside the sandbox (updater/main.cpp). The helper checks it and, once the app has
-// closed, swaps it for the installed image in /data/homebrew.
+// Updating the app. The check picks the newest release with the app's .zip (src/update_pick.h); on
+// "Update now" the app downloads that zip and hands it, piece by piece, to a helper program that the
+// console's payload loader runs outside the sandbox (updater/main.cpp). The helper checks and unpacks
+// it and, once the app has closed, puts the folder in place of the installed image or folder in
+// /data/homebrew.
 
 #include "session.hpp"
 
 #include "http.h"
 #include "sha256.h"
 #include "version.hpp"
+#include "update_pick.h"
 #include "version_compare.h"
 
 #include <arpa/inet.h>
@@ -144,7 +146,7 @@ void Session::update_check(bool manual)
     bg<UpdateOffer>(
         []() {
             UpdateOffer o;
-            const HttpResponse r = http_get(std::string("https://api.github.com/repos/") + kUpdateRepo + "/releases/latest", 20, nullptr,
+            const HttpResponse r = http_get(std::string("https://api.github.com/repos/") + kUpdateRepo + "/releases?per_page=30", 20, nullptr,
                                             {"Accept: application/vnd.github+json"});
             if (!r.ok())
             {
@@ -152,33 +154,19 @@ void Session::update_check(bool manual)
                 return o;
             }
             const json j = json::parse(r.body, nullptr, false);
-            if (j.is_discarded() || !j.is_object())
+            if (j.is_discarded() || !j.is_array())
             {
                 o.error = "unreadable answer";
                 return o;
             }
-            o.tag = jstr(j, "tag_name");
-            o.version = o.tag;
-            if (!o.version.empty() && (o.version[0] == 'v' || o.version[0] == 'V'))
-                o.version.erase(0, 1);
-            o.notes = note_lines(jstr(j, "body"));
-            const json &assets = jobj(j, "assets");
-            if (assets.is_array())
-                for (const auto &a : assets)
-                {
-                    const std::string name = jstr(a, "name");
-                    if (!ends_with(name, ".ffpfsc"))
-                        continue;
-                    if (!o.url.empty() && name != std::string(kTitleId) + ".ffpfsc")
-                        continue;
-                    o.url = jstr(a, "browser_download_url");
-                    o.size = static_cast<std::uint64_t>(jnum(a, "size"));
-                    std::string d = jstr(a, "digest"); // "sha256:<hex>"
-                    if (starts_with(d, "sha256:"))
-                        d = d.substr(7);
-                    o.sha256 = lower(d);
-                }
-            o.found = !o.version.empty() && !o.url.empty();
+            const ReleasePick pick = pick_release(j, std::string(kTitleId) + ".zip");
+            o.tag = pick.tag;
+            o.version = pick.version;
+            o.url = pick.url;
+            o.sha256 = pick.sha256;
+            o.size = pick.size;
+            o.notes = note_lines(pick.body);
+            o.found = pick.found;
             if (o.found && (o.sha256.size() != 64 || o.size == 0))
             {
                 o.found = false;
@@ -190,7 +178,7 @@ void Session::update_check(bool manual)
             const bool manual = update_manual_;
             if (!o.error.empty() || !o.found)
             {
-                dlog("update check: %s", o.error.empty() ? "no release image found" : o.error.c_str());
+                dlog("update check: %s", o.error.empty() ? "no release with a zip found" : o.error.c_str());
                 if (manual)
                 {
                     update_dialog = UpdateState();
@@ -238,7 +226,7 @@ void Session::update_start()
     update_dialog.detail = "Starting...";
     update_dialog.left.clear();
     const UpdateOffer offer = *update_offer_;
-    const std::string elf = base_dir_ + "/stremio-updater.elf";
+    const std::string elf = base_dir_ + "/stremio-updater.bin";
     const long pid = static_cast<long>(getpid());
     g_tasks.run([job, offer, elf, pid]() {
         const auto fail = [&](const std::string &why) {
@@ -271,7 +259,7 @@ void Session::update_start()
             return fail("The update helper could not be started.");
         }
         char head[900];
-        std::snprintf(head, sizeof(head), "SXU1\n%s\n%ld\n%llu\n%s\n%s\n", kTitleId, pid, static_cast<unsigned long long>(offer.size),
+        std::snprintf(head, sizeof(head), "SXU2\n%s\n%ld\n%llu\n%s\n%s\n", kTitleId, pid, static_cast<unsigned long long>(offer.size),
                       offer.sha256.c_str(), offer.version.c_str());
         std::string line;
         if (!send_all(fd, head, std::strlen(head)) || !read_line(fd, &line))

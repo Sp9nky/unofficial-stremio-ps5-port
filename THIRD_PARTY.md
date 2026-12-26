@@ -47,7 +47,7 @@ license:
 | [OpenSSL](https://www.openssl.org/) | Apache-2.0 |
 | [libpsl](https://github.com/rockdaboot/libpsl) | MIT; Public Suffix List data MPL-2.0 |
 | [libwebp](https://chromium.googlesource.com/webm/libwebp) and libsharpyuv (the posters' format) | BSD-3-Clause |
-| [zlib](https://zlib.net/) | zlib |
+| [zlib](https://zlib.net/) and its minizip (unpacking updates, in the update helper) | zlib |
 | [zstd](https://github.com/facebook/zstd) | BSD-3-Clause (dual GPL-2.0) |
 | [xz / liblzma](https://tukaani.org/xz/) | 0BSD / public domain |
 | [bzip2](https://sourceware.org/bzip2/) | bzip2 license (BSD-style) |

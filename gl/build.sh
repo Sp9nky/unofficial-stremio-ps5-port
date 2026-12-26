@@ -93,8 +93,10 @@ python3 "$NATIVE/check_imports.py" "$B/pie.elf" "$SDK/target/lib" "$B/stubs" "$G
 	--module-sdk 0x02000009 --companion-sdk 0x08050001 --file-name eboot.elf >/dev/null
 
 echo ">> update helper"
-# A payload for the console's loader (port 9021): the app sends it there to replace its own image (updater/main.cpp).
-"$CXX" -std=c++20 -O2 -w -fno-exceptions -fno-rtti -Wl,--build-id=none -o "$B/stremio-updater.elf" "$ROOT/updater/main.cpp"
+# A payload for the console's loader (port 9021): the app sends it there to replace itself (updater/main.cpp).
+# Not named .elf: packers re-sign every .elf in an app folder, and this one must stay a raw payload.
+"$CXX" -std=c++20 -O2 -w -fno-exceptions -fno-rtti -Wl,--build-id=none -I"$SDK/target/user/homebrew/include" -o "$B/stremio-updater.bin" "$ROOT/updater/main.cpp" \
+	-L"$HB" -lminizip -lz
 
 echo ">> packaging $TITLE"
 APP=$B/$TITLE
@@ -126,7 +128,7 @@ cp "$HUI"/assets/fonts/*.huifont "$HUI"/assets/fonts/*LICENSE*.txt "$APP/hui-fon
 cp "$ROOT"/app/assets/icons_4k/*.png "$APP/icons/"
 cp -r "$ROOT/app/sounds" "$APP/sounds"
 cp "$ROOT/app/ca-bundle.crt" "$APP/"
-cp "$B/stremio-updater.elf" "$APP/"
+cp "$B/stremio-updater.bin" "$APP/"
 # License notices travel with the app: the GPL, the component list, the license text of everything it
 # contains (app/licenses/README.txt), and the notices of the toolkit and the OpenGL SDK.
 cp -r "$ROOT/app/licenses" "$APP/"
