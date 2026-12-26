@@ -45,7 +45,7 @@ inline std::string update_blocker(const std::string &home, const std::string &ti
         return "Two copies are installed. Delete the folder or the .ffpfsc in " + home + ".";
     if (image || folder)
         return {};
-    return "Update this copy the way you installed it (the new .pkg, or ProsperoStore).";
+    return "Update this copy the way you installed it (for example through ProsperoStore).";
 }
 
 // Deletes path and everything in it, but only inside root. Links are removed, never
