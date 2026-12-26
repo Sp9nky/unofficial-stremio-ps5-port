@@ -16,6 +16,7 @@
 // ...the app closes, and the helper does the swap.
 
 #include "../src/sha256.h"
+#include "update_target.h"
 
 #include <cerrno>
 #include <csignal>
@@ -164,12 +165,6 @@ std::vector<std::string> title_mounts(const std::string &title, bool log_all)
     return found;
 }
 
-bool exists(const std::string &path)
-{
-    struct stat st;
-    return stat(path.c_str(), &st) == 0;
-}
-
 std::string list_images()
 {
     std::string names;
@@ -209,9 +204,11 @@ int main()
     const std::string image = std::string(kDir) + "/" + title + ".ffpfsc";
     const std::string staged = image + ".new";
     const std::string old = image + ".old";
-    if (!exists(image))
+    const std::string blocker = sxu::update_blocker(kDir, title);
+    if (!blocker.empty())
     {
-        fail("The image " + image + " was not found (images there: " + list_images() + ")");
+        say("cannot update %s (images in %s: %s)", title.c_str(), kDir, list_images().c_str());
+        fail(blocker);
         return 1;
     }
     struct statfs fs;

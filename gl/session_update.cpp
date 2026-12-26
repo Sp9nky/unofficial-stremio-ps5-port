@@ -8,6 +8,7 @@
 #include "http.h"
 #include "sha256.h"
 #include "version.hpp"
+#include "version_compare.h"
 
 #include <arpa/inet.h>
 #include <atomic>
@@ -44,40 +45,6 @@ struct Session::UpdateJob
 
 namespace
 {
-
-std::vector<int> version_numbers(const std::string &text)
-{
-    std::vector<int> v;
-    int cur = -1;
-    for (const char c : text)
-    {
-        if (c >= '0' && c <= '9')
-            cur = (cur < 0 ? 0 : cur * 10) + (c - '0');
-        else
-        {
-            if (cur >= 0)
-                v.push_back(cur);
-            cur = -1;
-            if (c == '-' || c == '+' || c == ' ')
-                break;
-        }
-    }
-    if (cur >= 0)
-        v.push_back(cur);
-    return v;
-}
-
-bool newer(const std::string &a, const std::string &b) // a is newer than b
-{
-    const std::vector<int> x = version_numbers(a), y = version_numbers(b);
-    for (std::size_t i = 0; i < std::max(x.size(), y.size()); ++i)
-    {
-        const int p = i < x.size() ? x[i] : 0, q = i < y.size() ? y[i] : 0;
-        if (p != q)
-            return p > q;
-    }
-    return false;
-}
 
 std::string megabytes(std::uint64_t bytes)
 {
@@ -233,7 +200,7 @@ void Session::update_check(bool manual)
                 }
                 return;
             }
-            const bool is_newer = newer(o.version, kAppVersion);
+            const bool is_newer = version_newer(o.version, kAppVersion);
             if (!is_newer && !(kUpdateOfferAnyVersion && o.version != kAppVersion))
             {
                 dlog("update check: %s is the newest (latest release %s)", kAppVersion, o.version.c_str());
