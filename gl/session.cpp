@@ -104,11 +104,10 @@ bool Session::init(const std::string &base_dir, const std::string &data_dir, hui
     g_tasks.start(6);
     boot_start_ = now_seconds();
     tex_.init(data_dir_ + "/art", renderer_, 6);
-    // The app's storage holds the read-ahead: the built-in torrent engine's 6 GB
-    // rolling cache, and up to 6 GB for a stream from a server or a direct link.
+    // The built-in torrent engine's rolling cache: 6 GB of memory, or as much as is free.
     bt::Engine::get().configure(data_dir_, 6ll << 30);
-    NetStream::set_cache_dir(data_dir_);
 
+    restore_settings();
     load_profiles();
     load_prefs();
     load_progress();
@@ -851,6 +850,7 @@ void Session::update(float dt, const Cursor &cursor)
     {
         update_checked_ = true;
         update_check(false); // once per start, silent unless a version is waiting
+        storage_check();
     }
     update_poll();
     poll_typing();

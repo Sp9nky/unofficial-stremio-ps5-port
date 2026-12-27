@@ -37,7 +37,8 @@ need_apt clang-18 lld-18 llvm-18 cmake make pkg-config python3 wget zip git ninj
 if ! [ -e "$SDK/target/user/homebrew/lib/libavformat.a" ]; then
     echo ">> downloading the PS5 payload SDK + libraries (about 330 MB)"
     wget -q --show-progress -O /tmp/ps5-payload-dev.tar.gz \
-        https://github.com/ps5-payload-dev/pacbrew-repo/releases/latest/download/ps5-payload-dev.tar.gz
+        https://github.com/ps5-payload-dev/pacbrew-repo/releases/download/v0.41.1/ps5-payload-dev.tar.gz
+    echo "e811bc2e4676c5bb7f80a8fe928d2985dce599996a5ca6b54da3e72699287887  /tmp/ps5-payload-dev.tar.gz" | sha256sum --check --quiet
     sudo tar xf /tmp/ps5-payload-dev.tar.gz -C /
     rm -f /tmp/ps5-payload-dev.tar.gz
 fi

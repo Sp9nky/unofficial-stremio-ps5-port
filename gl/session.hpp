@@ -282,6 +282,10 @@ class Session
     struct UpdateOffer;
     void update_start();
     void update_poll();
+    void restore_settings();
+    void storage_check();
+    void storage_start();
+    std::uint64_t storage_size_ = 0; // to ask about: what the console has set aside for the app
     std::shared_ptr<UpdateJob> update_job_;
     std::shared_ptr<UpdateOffer> update_offer_;
     bool update_offer_pending_ = false, update_manual_ = false, update_checked_ = false;
@@ -381,6 +385,7 @@ class Session
     bool account_watched(const std::string &video_id) const;
     void watch_seek(double target_s);              // a seek the viewer asked for
     void watch_show_info();
+    void watch_launch_progress(Player::State state);
     void watch_build_menu();
     void watch_menu_confirm();
     void watch_menu_side(int row);
@@ -541,8 +546,12 @@ class Session
     double t_next_poll_ = 0;
     bool t_polling_ = false, t_visible_ = false;
     int t_peers_ = 0, t_known_ = -1;
-    double t_speed_ = 0, t_progress_ = -1;
+    double t_speed_ = 0;
     bool t_has_meta_ = false;
+    int t_unchoked_ = 0;
+    float launch_goal_ = 0.0f; // where the ring is going
+    int64_t launch_have_ = 0;
+    double launch_logged_ = 0;
     // the next episode, picked once its streams are in
     bool autoplay_pending_ = false;
     std::string autoplay_binge_, autoplay_addon_;

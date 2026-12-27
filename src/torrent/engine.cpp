@@ -28,6 +28,7 @@
 #include "../http.h"
 #include "../util.h"
 #include "bencode.h"
+#include "piece_memory.h"
 
 #ifdef HAVE_DHT
 #include <dht/dht.h>
@@ -64,13 +65,17 @@ const int kMaxConnecting = 80;       // connection attempts at once
 const double kConnectTimeout = 4;
 const double kHandshakeTimeout = 15;  // btHandshakeTimeout
 const double kRequestTimeout = 15;   // btRequestTimeout: a block not here by then is asked from someone else
+const double kHeadWait = 0.7;        // a block the player needs next: ask one more fast peer after this long
+const double kHeadWaitSlow = 2;      // ... or a slower one after this
+const double kJumpEvery = 2;         // how often one peer's queue is cleared for such blocks
+const int kHeadCopies = 4;           // ... up to this many at once while the player waits for it
 const double kChokedTimeout = 60;    // a peer that keeps us choked this long makes room for another
 const uint32_t kMaxMessage = 2u << 20;
 // How far ahead of the player to download: half the 6 GB cache, about a
 // quarter of an hour of a 4K remux, to ride out slow patches in the swarm.
 const int64_t kMaxReadahead = 3ll << 30;
 const int64_t kMaxActiveBytes = 128ll << 20;  // pieces being assembled in memory
-const int64_t kMaxRamCache = 384ll << 20;     // when the cache file can't be used
+const double kGrowRetry = 5;         // the console had no more memory: ask again after this long
 const double kPauseAfter = 45;       // no reader for this long: stop downloading
 const int kTrackerThreads = 2;
 const int kExtMetadata = 1, kExtPex = 2;  // our extension message ids (BEP 10)
@@ -227,6 +232,7 @@ struct Peer {
 	int max_reqs = 16;
 	int64_t bytes_window = 0;
 	double rate = 0;
+	double jumped_at = -1e9;  // when its queue was last cleared for the piece playback waits for
 	bool dead = false;
 };
 
@@ -234,6 +240,7 @@ struct Piece {  // being downloaded: blocks collect in memory until verified
 	std::string data;
 	std::vector<uint8_t> got;
 	std::vector<uint8_t> asked;  // outstanding requests per block
+	std::vector<double> asked_at;  // when each block was last asked for
 	std::vector<uint64_t> from;  // which peer sent each block (for smart ban)
 	int got_count = 0;
 };
@@ -282,10 +289,10 @@ struct Torrent {
 	std::map<int, Piece> active;
 	int file = -1;
 
-	// Rolling cache: slots of one piece each, in a file (or memory).
-	FILE* cache = nullptr;
-	std::vector<std::string> ram;  // slots in memory when the file can't be used
+	// Rolling cache: slots of one piece each, in memory. nslots is the goal, memory.slots() what there is so far.
+	PieceMemory memory;
 	int nslots = 0, slots_used = 0;
+	double grow_failed = -1e9;  // when the console last had no more memory for it
 	std::vector<int> slot_of, piece_in_slot;
 	std::vector<double> slot_touch;
 
@@ -293,6 +300,7 @@ struct Torrent {
 	std::map<int, int64_t> readers;
 	int next_reader = 1;
 	double last_reader = 0;
+	int waiting = -1;  // the piece a reader is stopped at
 
 	// Download order, refreshed when readers move
 	std::vector<int> wanted;
@@ -311,13 +319,11 @@ struct Torrent {
 	// Stats
 	int64_t bytes_window = 0;
 	double rate = 0, rate_at = 0;
+	double fair_rate = 0;  // the average of the peers that send
 	double next_dht = 0, next_log = 0;
 
 	int64_t piece_size(int p) const { return std::min<int64_t>(plen, total - int64_t(p) * plen); }
 	int blocks(int p) const { return int((piece_size(p) + kBlock - 1) / kBlock); }
-	~Torrent() {
-		if (cache) fclose(cache);
-	}
 };
 
 // ---------------------------------------------------------------------------
@@ -449,7 +455,9 @@ void drop_peer(Torrent* t, Peer* p, const char* why) {
 // Download order
 
 int64_t readahead_bytes(Torrent* t) {
-	int64_t cache = int64_t(t->nslots) * t->plen;
+	// Without memory for more, only what fits: asking for the rest would push out pieces not yet watched.
+	const bool full = now_seconds() - t->grow_failed < kGrowRetry;
+	int64_t cache = int64_t(full ? t->memory.slots() : t->nslots) * t->plen;
 	return std::max<int64_t>(std::min<int64_t>(cache / 2, kMaxReadahead), 4 * t->plen);
 }
 
@@ -518,25 +526,81 @@ void update_interest(Torrent* t, Peer* p) {
 	}
 }
 
+Piece& active_piece(Torrent* t, int piece) {
+	auto it = t->active.find(piece);
+	if (it != t->active.end()) return it->second;
+	Piece pc;
+	pc.data.resize(size_t(t->piece_size(piece)));
+	pc.got.assign(size_t(t->blocks(piece)), 0);
+	pc.asked.assign(size_t(t->blocks(piece)), 0);
+	pc.asked_at.assign(size_t(t->blocks(piece)), 0);
+	return t->active.emplace(piece, std::move(pc)).first->second;
+}
+
+bool is_fast(Torrent* t, Peer* p) { return p->rate > 0 && p->rate >= t->fair_rate; }
+
+// A peer's queue holds about two seconds of work. When playback waits for a piece whose blocks are overdue, a fast peer
+// drops what is only wanted later, so that it can send those at once.
+void clear_queue_for_head(Torrent* t, Peer* p, double now) {
+	const int piece = t->waiting;
+	if (piece < 0 || t->have[size_t(piece)] || !is_fast(t, p) || !peer_has(p, piece) || now - p->jumped_at < kJumpEvery) return;
+	auto it = t->active.find(piece);
+	if (it == t->active.end()) return;
+	const Piece& pc = it->second;
+	bool overdue = false;
+	for (size_t b = 0; b < pc.got.size() && !overdue; b++)
+		overdue = !pc.got[b] && pc.asked[b] < kHeadCopies && now - pc.asked_at[b] >= kHeadWait;
+	if (!overdue) return;
+	p->jumped_at = now;
+	for (size_t i = 0; i < p->reqs.size();) {
+		if (int(p->reqs[i].piece) == piece) {
+			i++;
+			continue;
+		}
+		send_cancel(p, p->reqs[i].piece, p->reqs[i].begin, p->reqs[i].len);
+		release_request(t, p->reqs[i]);
+		p->reqs.erase(p->reqs.begin() + long(i));
+	}
+}
+
+// The next pieces the player needs, before anything else: one slow peer must not hold up playback while the others
+// download what is only wanted later.
+void pick_head(Torrent* t, Peer* p, double now, int& room) {
+	const double wait = is_fast(t, p) ? kHeadWait : kHeadWaitSlow;
+	for (size_t wi = 0; wi < t->wanted.size() && wi < 3 && room > 0; wi++) {
+		const int piece = t->wanted[wi];
+		if (t->have[size_t(piece)] || !peer_has(p, piece)) continue;
+		Piece& pc = active_piece(t, piece);
+		const int copies = piece == t->waiting ? kHeadCopies : 2;
+		for (int b = 0; b < t->blocks(piece) && room > 0; b++) {
+			const size_t i = size_t(b);
+			if (pc.got[i] || (pc.asked[i] > 0 && (pc.asked[i] >= copies || now - pc.asked_at[i] < wait))) continue;
+			const uint32_t begin = uint32_t(b) * kBlock;
+			bool mine = false;
+			for (auto& r : p->reqs)
+				if (r.piece == uint32_t(piece) && r.begin == begin) mine = true;
+			if (mine) continue;
+			send_request(p, uint32_t(piece), begin, uint32_t(std::min<int64_t>(kBlock, t->piece_size(piece) - begin)), now);
+			pc.asked[i]++;
+			pc.asked_at[i] = now;
+			room--;
+		}
+	}
+}
+
 void pick(Torrent* t, Peer* p, double now) {
 	if (!t->has_meta || p->peer_choking || p->state != Peer::Active || p->dead) return;
 	if (t->wanted_dirty) refresh_wanted(t);
+	clear_queue_for_head(t, p, now);
 	int room = std::min(p->max_reqs, p->reqq) - int(p->reqs.size());
 	if (room <= 0) return;
+	pick_head(t, p, now, room);
 	size_t max_active = size_t(std::max<int64_t>(4, kMaxActiveBytes / t->plen));
 	for (size_t wi = 0; wi < t->wanted.size() && room > 0; wi++) {
 		int piece = t->wanted[wi];
 		if (t->have[size_t(piece)] || !peer_has(p, piece)) continue;
-		auto it = t->active.find(piece);
-		if (it == t->active.end()) {
-			if (t->active.size() >= max_active && wi >= 2) continue;
-			Piece pc;
-			pc.data.resize(size_t(t->piece_size(piece)));
-			pc.got.assign(size_t(t->blocks(piece)), 0);
-			pc.asked.assign(size_t(t->blocks(piece)), 0);
-			it = t->active.emplace(piece, std::move(pc)).first;
-		}
-		Piece& pc = it->second;
+		if (!t->active.count(piece) && t->active.size() >= max_active && wi >= 2) continue;
+		Piece& pc = active_piece(t, piece);
 		int nb = t->blocks(piece);
 		for (int b = 0; b < nb && room > 0; b++) {
 			if (pc.got[size_t(b)] || pc.asked[size_t(b)]) continue;
@@ -544,6 +608,7 @@ void pick(Torrent* t, Peer* p, double now) {
 			uint32_t len = uint32_t(std::min<int64_t>(kBlock, t->piece_size(piece) - begin));
 			send_request(p, uint32_t(piece), begin, len, now);
 			pc.asked[size_t(b)]++;
+			pc.asked_at[size_t(b)] = now;
 			room--;
 		}
 	}
@@ -574,51 +639,38 @@ void pick(Torrent* t, Peer* p, double now) {
 // ---------------------------------------------------------------------------
 // Cache
 
-bool slot_write(Torrent* t, int slot, const std::string& data) {
-	if (t->cache) {
-		if (fseeko(t->cache, off_t(slot) * t->plen, SEEK_SET) == 0 &&
-		    fwrite(data.data(), 1, data.size(), t->cache) == data.size() && fflush(t->cache) == 0)
-			return true;
-		dlog("torrent: cache file write failed (errno %d); keeping pieces in memory", errno);
-		fclose(t->cache);
-		t->cache = nullptr;
-		// Start over in memory: what was in the file is gone.
-		for (int s = 0; s < t->slots_used; s++) {
-			int p = t->piece_in_slot[size_t(s)];
-			if (p >= 0) t->have[size_t(p)] = 0, t->slot_of[size_t(p)] = -1;
-			t->piece_in_slot[size_t(s)] = -1;
-		}
-		t->nslots = int(std::max<int64_t>(8, std::min<int64_t>(t->nslots, kMaxRamCache / t->plen)));
-		t->slots_used = 0;
-		t->piece_in_slot.assign(size_t(t->nslots), -1);
-		t->slot_touch.assign(size_t(t->nslots), 0);
-		t->ram.assign(size_t(t->nslots), std::string());
-		t->wanted_dirty = true;
-		return false;
-	}
-	t->ram[size_t(slot)] = data;
-	return true;
-}
-
-bool slot_read(Torrent* t, int slot, int64_t off, uint8_t* buf, int n) {
-	if (t->cache) {
-		return fseeko(t->cache, off_t(slot) * t->plen + off, SEEK_SET) == 0 &&
-		       fread(buf, 1, size_t(n), t->cache) == size_t(n);
-	}
-	const std::string& s = t->ram[size_t(slot)];
-	if (off + n > int64_t(s.size())) return false;
-	memcpy(buf, s.data() + off, size_t(n));
-	return true;
+// Forgets every piece and gives the memory back: nobody is watching, or another torrent starts.
+void drop_pieces(Torrent* t) {
+	if (t->memory.bytes() > 0)
+		dlog("torrent %s: giving back %lld MB of memory", t->hex.c_str(), static_cast<long long>(t->memory.bytes() >> 20));
+	t->memory.clear();
+	t->active.clear();  // half-done pieces, up to 128 MB of the heap
+	t->waiting = -1;
+	t->slots_used = 0;
+	t->grow_failed = -1e9;
+	std::fill(t->have.begin(), t->have.end(), 0);
+	std::fill(t->slot_of.begin(), t->slot_of.end(), -1);
+	std::fill(t->piece_in_slot.begin(), t->piece_in_slot.end(), -1);
+	t->wanted_dirty = true;
 }
 
 // A free slot, or the one whose piece is least likely to be read again:
 // not ahead of a reader, and used longest ago.
+// -1 when there is no memory at all.
 int take_slot(Torrent* t, double now) {
-	if (t->slots_used < t->nslots) return t->slots_used++;
+	if (t->slots_used < t->nslots) {
+		if (t->slots_used >= t->memory.slots() && now - t->grow_failed >= kGrowRetry && !t->memory.grow()) {
+			t->grow_failed = now;
+			t->wanted_dirty = true;
+			dlog("torrent %s: no more memory free, the cache stays at %lld MB for now", t->hex.c_str(),
+			     static_cast<long long>(t->memory.bytes() >> 20));
+		}
+		if (t->slots_used < t->memory.slots()) return t->slots_used++;
+	}
 	int64_t ahead = readahead_bytes(t);
 	int best = -1;
 	double best_touch = 1e300;
-	for (int s = 0; s < t->nslots; s++) {
+	for (int s = 0; s < t->slots_used; s++) {
 		int p = t->piece_in_slot[size_t(s)];
 		bool keep = false;
 		int64_t ps = int64_t(p) * t->plen;
@@ -628,21 +680,19 @@ int take_slot(Torrent* t, double now) {
 		if (t->slot_touch[size_t(s)] < best_touch) best_touch = t->slot_touch[size_t(s)], best = s;
 	}
 	if (best < 0) {  // everything is ahead of a reader: the oldest anyway
-		for (int s = 0; s < t->nslots; s++)
+		for (int s = 0; s < t->slots_used; s++)
 			if (t->slot_touch[size_t(s)] < best_touch) best_touch = t->slot_touch[size_t(s)], best = s;
 	}
+	if (best < 0) return -1;
 	int old = t->piece_in_slot[size_t(best)];
 	if (old >= 0) t->have[size_t(old)] = 0, t->slot_of[size_t(old)] = -1;
-	(void)now;
 	return best;
 }
 
 void store_piece(Torrent* t, int piece, const std::string& data, double now) {
 	int slot = take_slot(t, now);
-	if (!slot_write(t, slot, data)) {
-		slot = take_slot(t, now);
-		slot_write(t, slot, data);
-	}
+	if (slot < 0) return;  // wanted again on the next look
+	memcpy(t->memory.slot(slot), data.data(), std::min(data.size(), size_t(t->plen)));
 	t->piece_in_slot[size_t(slot)] = piece;
 	t->slot_of[size_t(piece)] = slot;
 	t->slot_touch[size_t(slot)] = now;
@@ -704,13 +754,7 @@ bool parse_info(Torrent* t, const std::string& raw) {
 	Impl& I = impl();
 	int64_t slots = std::max<int64_t>(8, std::min<int64_t>(np, I.cache_bytes / plen));
 	t->nslots = int(slots);
-	std::string path = I.data_dir + "/torrent-cache.bin";
-	t->cache = fopen(path.c_str(), "w+b");
-	if (!t->cache) {
-		dlog("torrent: can't create %s (errno %d); keeping pieces in memory", path.c_str(), errno);
-		t->nslots = int(std::max<int64_t>(8, std::min<int64_t>(slots, kMaxRamCache / plen)));
-		t->ram.assign(size_t(t->nslots), std::string());
-	}
+	t->memory.set_piece_size(plen);
 	t->piece_in_slot.assign(size_t(t->nslots), -1);
 	t->slot_touch.assign(size_t(t->nslots), 0);
 	t->has_meta = true;
@@ -1203,6 +1247,7 @@ void upkeep(Torrent* t, double now) {
 	if (idle != t->idle) {
 		t->idle = idle;
 		dlog("torrent %s: %s", t->hex.c_str(), idle ? "nobody is watching, pausing" : "resuming");
+		if (idle) drop_pieces(t);
 	}
 
 	int active = 0, connecting = 0;
@@ -1288,14 +1333,19 @@ void upkeep(Torrent* t, double now) {
 		t->rate = t->rate_at > 0 ? t->bytes_window / dt : 0;
 		t->bytes_window = 0;
 		t->rate_at = now;
+		int sending = 0;
+		double sum = 0;
 		for (auto& up : t->peers) {
 			Peer* p = up.get();
 			p->rate = p->bytes_window / dt;
+			sum += p->rate;
+			sending += p->rate > 0;
 			p->bytes_window = 0;
 			// Enough requests in flight for about two seconds of its speed.
 			int want = int(p->rate * 2 / kBlock) + 4;
 			p->max_reqs = std::max(4, std::min({want, 250, p->reqq}));
 		}
+		t->fair_rate = sending > 0 ? sum / sending : 0;
 		if (now >= t->next_log) {
 			t->next_log = now + 10;
 			int have = 0;
@@ -1792,6 +1842,8 @@ void Engine::configure(const std::string& data_dir, int64_t cache_bytes) {
 	std::lock_guard<std::mutex> lock(impl().mu);
 	impl().data_dir = data_dir;
 	impl().cache_bytes = cache_bytes;
+	unlink((data_dir + "/torrent-cache.bin").c_str());  // up to 6 GB, left by versions that cached on storage
+	prune_files(data_dir + "/torrents", 16ll << 20);
 	// The streaming server's torrent settings, as this engine has them (no speed limits).
 	dlog("torrent settings: cacheSize=%lld btMaxConnections=%d btHandshakeTimeout=%.0fms btRequestTimeout=%.0fms "
 	     "btMinPeersForStable=%d btDownloadSpeedSoftLimit=none btDownloadSpeedHardLimit=none peerSearch={min:%d,max:%d}",
@@ -1837,7 +1889,10 @@ void Engine::start(const std::string& hex_in, const std::vector<std::string>& tr
 		t->started = now_seconds();  // fresh grace period before pausing
 		return;
 	}
-	for (auto& t : I.torrents) t->stopped = true;  // one torrent at a time
+	for (auto& t : I.torrents) {  // one torrent at a time
+		t->stopped = true;
+		if (t->has_meta) drop_pieces(t.get());
+	}
 	I.cv.notify_all();
 
 	auto t = std::make_shared<Torrent>();
@@ -1927,6 +1982,34 @@ Stats Engine::stats(const std::string& hex) {
 	return s;
 }
 
+int64_t Engine::file_size(const std::string& hex) {
+	std::lock_guard<std::mutex> lock(impl().mu);
+	auto t = find_locked(lower(hex));
+	return t && t->has_meta && t->file >= 0 ? t->files[size_t(t->file)].size : -1;
+}
+
+int64_t Engine::ready_bytes(const std::string& hex, int64_t window) {
+	std::lock_guard<std::mutex> lock(impl().mu);
+	auto t = find_locked(lower(hex));
+	if (!t || !t->has_meta || t->file < 0) return 0;
+	const FileInfo& f = t->files[size_t(t->file)];
+	const int64_t from = t->readers.empty() ? f.offset : t->readers.rbegin()->second;
+	const int64_t to = std::min(from + window, f.offset + f.size);
+	int64_t ready = 0;
+	for (int64_t at = from; at < to;) {
+		const int piece = int(at / t->plen);
+		const int64_t start = int64_t(piece) * t->plen, end = std::min(to, start + t->piece_size(piece));
+		auto active = t->active.find(piece);
+		if (t->have[size_t(piece)]) ready += end - at;
+		else if (active != t->active.end())
+			for (int64_t b = (at - start) / kBlock; start + b * kBlock < end; b++)
+				if (active->second.got[size_t(b)])
+					ready += std::min(end, start + (b + 1) * kBlock) - std::max(at, start + b * kBlock);
+		at = end;
+	}
+	return ready;
+}
+
 std::shared_ptr<Torrent> Engine::open_reader(const std::string& hex, int file_idx, int* reader_id, int64_t* file_size,
                                              std::string* error) {
 	std::lock_guard<std::mutex> lock(impl().mu);
@@ -1972,19 +2055,16 @@ int Engine::read(const std::shared_ptr<Torrent>& t, int reader_id, int file_idx,
 	}
 	int piece = int(abs / t->plen);
 	while (!t->have[size_t(piece)]) {
+		t->waiting = piece;
 		if (t->stopped) return -2;
 		if (abort && abort->load()) return -1;
 		I.cv.wait_for(lock, std::chrono::milliseconds(100));
 	}
+	if (t->waiting == piece) t->waiting = -1;
 	int64_t in_piece = abs - int64_t(piece) * t->plen;
 	int64_t k = std::min<int64_t>({int64_t(n), t->piece_size(piece) - in_piece, f.size - pos});
 	int slot = t->slot_of[size_t(piece)];
-	if (slot < 0 || !slot_read(t.get(), slot, in_piece, buf, int(k))) {
-		dlog("torrent %s: cache read failed for piece %d", t->hex.c_str(), piece);
-		t->have[size_t(piece)] = 0;  // download it again
-		t->wanted_dirty = true;
-		return -1;
-	}
+	memcpy(buf, t->memory.slot(slot) + in_piece, size_t(k));
 	t->slot_touch[size_t(slot)] = now_seconds();
 	return int(k);
 }

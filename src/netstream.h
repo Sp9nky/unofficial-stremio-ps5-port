@@ -16,6 +16,8 @@
 #include <thread>
 #include <vector>
 
+#include "torrent/piece_memory.h"
+
 struct AVIOContext;
 struct AVFormatContext;
 struct AVDictionary;
@@ -36,6 +38,8 @@ public:
 	const std::string& error() const { return error_; }  // after start(), same thread
 	std::string failure();  // any time: why downloading stopped, if it did
 	int64_t size() const { return size_; }  // -1 when unknown
+	// Of the big file being downloaded now: how much of the next `window` bytes is here (its size, or -1, in *size).
+	static int64_t live_ready(int64_t window, int64_t* size);
 
 	// The first bytes at the current position, without consuming them
 	// (fewer at the end of the file or on error).
@@ -47,8 +51,6 @@ public:
 	int64_t seek(int64_t offset, int whence);
 
 	// An AVIOContext reading this stream; free with close_avio().
-	// Where big streams keep their read-ahead (the app's storage).
-	static void set_cache_dir(const std::string& dir);
 
 	static AVIOContext* open_avio(const std::string& url, const std::vector<std::string>& headers,
 	                              const std::atomic<bool>* abort, std::string* error, bool parallel = false);
@@ -74,26 +76,20 @@ private:
 	// Parallel mode: chunks of the file in a window ahead of the reader.
 	struct Chunk {
 		int64_t index = -1;  // which chunk this slot holds
-		int state = 0;       // 0 empty, 1 downloading, 2 ready, 3 failed (a round of three tries; the reader asks again),
-		                     // 4 ready in memory and being written to storage
+		int state = 0;       // 0 empty, 1 downloading, 2 ready, 3 failed (a round of three tries; the reader asks again)
 		int attempts = 0;
 		double retry_at = 0;
 		int64_t len = 0;
-		std::shared_ptr<std::vector<uint8_t>> data;  // while the chunk is in memory (shared with the thread writing it to storage)
+		int64_t arrived = 0;  // while downloading
+		std::vector<uint8_t> data;  // only without direct memory (memory_)
 	};
 	void start_parallel();
 	void worker();
 	int read_parallel(std::unique_lock<std::mutex>& lock, uint8_t* buf, int n);
-	void drop_disk_cache(const char* why);
 	void log_speed(int64_t bytes);
 	bool parallel_wanted_ = false, parallel_ = false;
 	int window_ = 32;           // chunks held ahead of the reader
-	FILE* cache_ = nullptr;     // the read-ahead on storage (slot i at i x 4 MB): the handle chunks are written with
-	FILE* cache_r_ = nullptr;   // ... and the one the reader reads with, so a slow write never holds up a read
-	std::mutex io_w_, io_r_;    // storage is never touched with m_ held: a slow disk would stall every connection
-	int64_t disk_w_bytes_ = 0;  // for the log: what storage did since the last speed line
-	double disk_w_s_ = 0, disk_w_max_ = 0, disk_r_max_ = 0;
-	std::string cache_path_;
+	bt::PieceMemory memory_;    // one slot for each of them
 	double speed_at_ = 0;
 	int64_t speed_bytes_ = 0;
 	std::string final_url_;  // after redirects, so each chunk goes straight there

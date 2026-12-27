@@ -1,3 +1,5 @@
+// Also asks to give back storage (UpdateState::storage), which goes the same way: a question, getting ready, closing.
+//
 // The update dialog: a new version is available, downloading it, installing it, the app closing, and the
 // two ways it can end without an update (up to date, failed).
 
@@ -31,6 +33,7 @@ struct UpdateState
     std::string detail;             // "12.4 of 29.5 MB"
     std::string left;               // "about 8 s left"
     std::string message;            // for failed
+    bool storage = false;           // about freeing storage, `size` of it, not about a new version
     bool test_build = false;        // the offer is a release that is not newer: say so
     int selected = 0;               // the button the cursor is on
     float pos = -1.0f;              // where the ring is, in buttons (a fraction while it glides); negative: on `selected`

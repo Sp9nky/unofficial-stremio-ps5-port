@@ -246,6 +246,13 @@ void Session::play_stream(const ::Stream &st, bool transcode)
         launch.stages[1] = std::string("Getting the link from ") + debrid::service_name(debrid_service);
     launch.stage = 0;
     launch.progress = -1.0f;
+    launch_goal_ = 0.0f;
+    launch_have_ = 0;
+    ++t_gen_;      // the last torrent's numbers, until this one reports
+    t_known_ = -1;
+    t_peers_ = t_unchoked_ = 0;
+    t_speed_ = 0;
+    t_has_meta_ = false;
     launch.torrent = torrent;
     launch.hash = st.info_hash;
     launch_open = true;
@@ -492,8 +499,8 @@ void Session::torrent_stats_start(const std::string &url, const std::string &inf
     t_peers_ = 0;
     t_known_ = -1;
     t_speed_ = 0;
-    t_progress_ = -1;
     t_has_meta_ = false;
+    t_unchoked_ = 0;
     t_visible_ = true;
     t_next_poll_ = 0;
     t_polling_ = false;
@@ -513,6 +520,7 @@ void Session::torrent_stats_poll()
         double peers = 0, speed = 0, progress = -1;
         int known = -1; // the app's own engine only
         bool has_meta = false;
+        int unchoked = 0;
         std::string log; // the server's stats.json names, for the log
     };
     bg<Stats>(
@@ -527,6 +535,7 @@ void Session::torrent_stats_poll()
                 s.progress = es.file_progress;
                 s.known = es.known_peers;
                 s.has_meta = es.has_metadata;
+                s.unchoked = es.unchoked;
                 char b[256];
                 snprintf(b, sizeof b,
                          "peers=%d unchoked=%d queued=%d known=%d swarmPaused=%d peerSearchRunning=%d stable=%d "
@@ -563,10 +572,9 @@ void Session::torrent_stats_poll()
                 return;
             t_peers_ = static_cast<int>(s.peers);
             t_speed_ = s.speed;
-            if (s.progress >= 0)
-                t_progress_ = s.progress;
             t_known_ = s.known;
             t_has_meta_ = s.has_meta;
+            t_unchoked_ = s.unchoked;
             if (now_seconds() - t_logged_ >= 10.0)
             {
                 t_logged_ = now_seconds();
@@ -581,6 +589,47 @@ void Session::torrent_stats_poll()
 void Session::watch_show_info()
 {
     w_info_until_ = now_seconds() + kInfoSeconds;
+}
+
+// The ring: the way to the first picture. For a torrent the first 30% is finding people to download from (addresses,
+// connections, the film's details, someone who agrees to send), the rest what has arrived of the bytes it takes to start. It never goes back; when nothing arrives it stands still.
+void Session::watch_launch_progress(Player::State st)
+{
+    if (launch.torrent)
+    {
+        launch.peers = std::to_string(t_peers_);
+        char speed[32];
+        std::snprintf(speed, sizeof(speed), "%.1f MB/s", t_speed_ / (1024.0 * 1024.0));
+        launch.speed = speed;
+    }
+    float found = 0.10f;
+    if (launch.torrent)
+        found = (t_known_ > 0 ? 0.06f : 0.0f) + 0.02f * static_cast<float>(std::clamp(t_peers_, 0, 5)) + (t_has_meta_ ? 0.07f : 0.0f) +
+                (t_unchoked_ > 0 ? 0.07f : 0.0f);
+    int64_t have = 0, need = 0;
+    if (st != Player::State::Idle)
+        player_.start_progress(&have, &need);
+    if (need > 0)
+    {
+        have = std::min(have, need);
+        if (have > 0)
+            launch.stage = std::max(launch.stage, 2);
+        launch_goal_ = std::max(launch_goal_, found + (1.0f - found) * static_cast<float>(have) / static_cast<float>(need));
+        launch_have_ = std::max(launch_have_, have);
+        char text[48];
+        std::snprintf(text, sizeof(text), "%lld of %lld MB", static_cast<long long>(std::min(launch_have_, need) >> 20),
+                      static_cast<long long>(std::max<int64_t>(1, need >> 20)));
+        launch.done = text;
+    }
+    else if (launch.torrent)
+        launch_goal_ = std::max(launch_goal_, found);
+    if (now_seconds() - launch_logged_ > 2.0)
+    {
+        launch_logged_ = now_seconds();
+        dlog("launch: ring at %.0f%%, step %d, %s", launch_goal_ * 100.0f, launch.stage, launch.done.c_str());
+    }
+    if (launch_goal_ > 0.0f) // glides there: the numbers come a few times a second
+        launch.progress = std::max(launch.progress, 0.0f) + (launch_goal_ - std::max(launch.progress, 0.0f)) * 0.12f;
 }
 
 void Session::watch_update()
@@ -638,7 +687,6 @@ void Session::watch_update()
         else if (buffering)
         {
             launch.stage = 2;
-            launch.progress = static_cast<float>(pct) / 100.0f;
         }
         else
         {
@@ -647,17 +695,8 @@ void Session::watch_update()
             w_started_ = true;
         }
     }
-    launch.peers = std::to_string(t_peers_);
-    {
-        char buf[32];
-        std::snprintf(buf, sizeof(buf), "%.1f MB/s", t_speed_ / (1024.0 * 1024.0));
-        launch.speed = buf;
-        if (t_progress_ >= 0)
-        {
-            std::snprintf(buf, sizeof(buf), "%d%%", static_cast<int>(t_progress_ * 100.0 + 0.5));
-            launch.done = buf;
-        }
-    }
+    if (launch_open)
+        watch_launch_progress(st);
 
     if (st == Player::State::Playing && !w_menu_built_)
     {

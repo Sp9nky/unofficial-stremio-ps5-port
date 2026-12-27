@@ -22,6 +22,7 @@ extern "C" {
 #include "http.h"
 #include "netstream.h"
 #include "stremio.h"
+#include "torrent/engine.h"
 #include "torrent/torrent_stream.h"
 #include "util.h"
 
@@ -34,6 +35,7 @@ static const double kMaxQueuedAudio = 0.35;            // seconds kept queued fo
 // every few seconds (4K over a torrent, PS5 2026-10-06).
 static const double kBufferTargets[] = {2, 5, 10, 20, 30};
 // Packets held in memory: 30 s of a 4K remux at ~60 Mbit/s.
+static double start_seconds(double mbps) { return mbps >= 40 ? 15 : mbps >= 20 ? 10 : mbps >= 10 ? 5 : 2; }
 static const size_t kMaxQueueBytes = 256u << 20;
 static const int kMaxFrames = 4;
 static const int kScreenW = 1920, kScreenH = 1080;
@@ -155,6 +157,7 @@ void Player::open(const Options& opts) {
 	stalls_ = 0;
 	stall_count_ = 0;
 	start_target_ = 0;
+	start_bytes_ = 0;
 	too_heavy_ = false;
 	heavy_window_start_ = now_seconds();
 	heavy_window_dropped_ = heavy_window_decoded_ = 0;
@@ -454,7 +457,8 @@ void Player::demux_run() {
 		double mbps = fmt_->bit_rate > 0 ? fmt_->bit_rate / 1e6
 		              : (size > 0 && duration_ > 0) ? size * 8.0 / duration_ / 1e6
 		                                            : 0;
-		start_target_ = mbps >= 40 ? 15 : mbps >= 20 ? 10 : mbps >= 10 ? 5 : 2;
+		start_target_ = start_seconds(mbps);
+		start_bytes_ = int64_t(start_target_ * mbps * 1e6 / 8);
 		dlog("player: about %.0f Mbit/s, buffering %.0f s before playing", mbps, start_target_);
 	}
 	if (opts_.start > 0) do_seek(opts_.start);
@@ -1207,6 +1211,26 @@ void Player::apply_run_state() {
 void Player::set_paused(bool p) {
 	paused_ = p;
 	apply_run_state();
+}
+
+void Player::start_progress(int64_t* have, int64_t* need) {
+	const bool torrent = TorrentStream::is_url(opts_.url);
+	const std::string hash = torrent ? opts_.url.substr(10, 40) : std::string();
+	int64_t size = -1, bytes = start_bytes_;
+	if (torrent) size = bt::Engine::get().file_size(hash);
+	else NetStream::live_ready(0, &size);
+	if (bytes <= 0) {  // not opened yet: as if it were two hours long
+		const double mbps = size > 0 ? double(size) * 8 / 7200 / 1e6 : 0;
+		bytes = int64_t(start_seconds(mbps) * mbps * 1e6 / 8);
+	}
+	*need = bytes;
+	*have = 0;
+	if (bytes <= 0) return;
+	// What the player holds already, then what follows it in the download.
+	int64_t held = 0;
+	if (state_ == State::Playing)
+		held = std::min(bytes, std::max(bytes * std::clamp(buffer_percent_.load(), 0, 100) / 100, int64_t(vq_.bytes() + aq_.bytes())));
+	*have = held + (torrent ? bt::Engine::get().ready_bytes(hash, bytes - held) : NetStream::live_ready(bytes - held, &size));
 }
 
 bool Player::buffering(int* percent) const {

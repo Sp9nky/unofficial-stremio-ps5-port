@@ -7,8 +7,8 @@
 //     only gives the info hash;
 //   - downloads the pieces just ahead of where the player reads, in order,
 //     asking several peers for the next blocks when they're late;
-//   - keeps pieces in a rolling cache file of a fixed size in the app's
-//     storage, so a big file streams without filling the disk.
+//   - keeps pieces in a rolling cache in memory, given back when nobody is
+//     watching: nothing of a video is written to the console's storage.
 //
 // It only downloads: it never accepts connections or uploads.
 //
@@ -53,7 +53,7 @@ class Engine {
 public:
 	static Engine& get();
 
-	// Where the cache file, the DHT's node list and saved metadata go.
+	// Where the DHT's node list and saved metadata go.
 	// Call once before start(); cache_bytes is the rolling cache's size.
 	void configure(const std::string& data_dir, int64_t cache_bytes);
 	void shutdown();
@@ -72,6 +72,9 @@ public:
 	void select_file(const std::string& info_hash_hex, int file_idx);
 
 	Stats stats(const std::string& info_hash_hex);
+	int64_t file_size(const std::string& info_hash_hex);  // of the selected file, -1 before the metadata
+	// How much of the next `window` bytes from the reader on is here, half-done pieces included.
+	int64_t ready_bytes(const std::string& info_hash_hex, int64_t window);
 
 	// For TorrentStream. A reader holds the torrent; while any reader is
 	// open the engine downloads ahead of the readers' positions.

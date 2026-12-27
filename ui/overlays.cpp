@@ -79,7 +79,7 @@ std::string stats_line(const LaunchState &s)
     if (!s.speed.empty())
         out += (out.empty() ? "" : "   \xC2\xB7   ") + s.speed;
     if (!s.done.empty())
-        out += (out.empty() ? "" : "   \xC2\xB7   ") + s.done + " downloaded";
+        out += (out.empty() ? "" : "   \xC2\xB7   ") + s.done;
     return out;
 }
 

@@ -349,7 +349,7 @@ LaunchState sample_launch(std::uint32_t backdrop, std::uint32_t poster)
     s.progress = 0.12f;
     s.peers = "32";
     s.speed = "8.4 MB/s";
-    s.done = "12%";
+    s.done = "4 of 31 MB";
     s.hash = "3f9a6c1be07d4a52c8d1e9b0a47f3d6215c8e2ab";
     s.backdrop = backdrop;
     s.poster = poster;

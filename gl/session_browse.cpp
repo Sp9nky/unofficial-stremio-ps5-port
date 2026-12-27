@@ -502,6 +502,8 @@ void Session::resume_play(const Title &title, const Item &it)
     launch.stages = {"Finding sources", "Connecting to peers", "Filling the buffer", "Starting"};
     launch.stage = 0;
     launch.progress = -1.0f;
+    launch_goal_ = 0.0f;
+    launch_have_ = 0;
     launch_open = true;
     watching = true;
     resuming_ = true;

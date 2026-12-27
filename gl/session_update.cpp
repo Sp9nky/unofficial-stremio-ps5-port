@@ -213,6 +213,174 @@ void Session::update_check(bool manual)
         });
 }
 
+// ---------------------------------------------------------------------------
+// Giving back the storage versions up to 1.3.1 reserved (updater/storage.h)
+
+namespace
+{
+
+// The payload loader, running the helper: a connection to it, or -1 and why.
+int start_helper(const std::string &elf, std::string *why)
+{
+    std::string program;
+    if (!read_file(elf, program) || program.size() < 64)
+    {
+        *why = "The update helper is missing from the app.";
+        return -1;
+    }
+    const int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0)
+    {
+        *why = "No network connection could be opened.";
+        return -1;
+    }
+    timeval tv{60, 0};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(9021);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) != 0)
+        *why = "The payload loader did not answer (port 9021). Is it running?";
+    // The loader reads the program, then hands the rest of this connection to it.
+    else if (!send_all(fd, program.data(), program.size()))
+        *why = "The update helper could not be started.";
+    else
+        return fd;
+    close(fd);
+    return -1;
+}
+
+// The settings, as "profiles.json" and "profiles/<id>/<name>.json", the list of profiles first.
+std::vector<std::string> settings_files(const std::string &root)
+{
+    std::vector<std::string> names{"profiles.json"};
+    json j;
+    if (!load_json(root + "/profiles.json", j))
+        return {};
+    const json &list = jobj(j, "profiles");
+    if (list.is_array())
+        for (const auto &p : list)
+            for (const char *file : {"settings.json", "progress.json"})
+            {
+                const std::string name = "profiles/" + jstr(p, "id") + "/" + file;
+                if (file_exists(root + "/" + name))
+                    names.push_back(name);
+            }
+    return names;
+}
+
+} // namespace
+
+// At the start, before anything is read: the settings kept while the storage was made anew.
+void Session::restore_settings()
+{
+    const std::string kept = base_dir_ + "/restore";
+    if (!file_exists(kept + "/profiles.json"))
+        return;
+    const std::vector<std::string> names = settings_files(kept);
+    if (!file_exists(data_dir_ + "/profiles.json"))
+    {
+        // The list of profiles last: without it the next start tries again.
+        for (auto name = names.rbegin(); name != names.rend(); ++name)
+        {
+            std::string data;
+            make_dirs(path_dir(data_dir_ + "/" + *name));
+            if (!read_file(kept + "/" + *name, data) || !write_file(data_dir_ + "/" + *name, data))
+            {
+                dlog("storage: %s could not be put back", name->c_str());
+                return;
+            }
+        }
+        dlog("storage: %zu settings files put back", names.size());
+    }
+    // They hold the sign-in, so they don't stay in the app's folder. This sandbox may not write there: the helper does it.
+    g_tasks.run([elf = base_dir_ + "/stremio-updater.bin"]() {
+        std::string why;
+        const int fd = start_helper(elf, &why);
+        if (fd < 0)
+            return dlog("storage: the kept settings stay for now: %s", why.c_str());
+        const std::string text = std::string("SXC1\n") + kTitleId + "\n";
+        send_all(fd, text.data(), text.size());
+        std::string line;
+        read_line(fd, &line); // it closes the connection when it is done
+        close(fd);
+    });
+}
+
+// Once per start: is the storage still the old size, and can ShadowMountPlus register the app again?
+void Session::storage_check()
+{
+    std::string asked;
+    if (read_file(data_dir_ + "/storage-asked", asked) && now_epoch_ms() - std::atoll(asked.c_str()) < 24ll * 3600 * 1000)
+        return;
+    bg<std::uint64_t>(
+        []() -> std::uint64_t {
+            const HttpResponse r = http_post_json("http://127.0.0.1:10101/api/v1/games/info", json{{"title_id", kTitleId}}.dump(), 5);
+            const json j = r.ok() ? json::parse(r.body, nullptr, false) : json();
+            if (!j.is_object())
+                return 0;
+            const json &game = j.contains("game") ? j["game"] : j;
+            if (!jbool(game, "can_uninstall") || !jbool(game, "source_available") || jstr(game, "source_type") != "folder")
+                return 0;
+            const std::uint64_t size = static_cast<std::uint64_t>(jnum(game, "download_size_bytes"));
+            return size > (2ull << 30) ? size : 0;
+        },
+        [this](std::uint64_t &size) {
+            if (size > 0)
+                dlog("storage: %llu bytes to give back", static_cast<unsigned long long>(size));
+            storage_size_ = size;
+        });
+}
+
+void Session::storage_start()
+{
+    if (update_job_)
+        return;
+    save_prefs();
+    save_progress();
+    save_profiles();
+    const std::shared_ptr<UpdateJob> job = std::make_shared<UpdateJob>();
+    update_job_ = job;
+    job->phase = UpdateJob::installing;
+    g_tasks.run([job, elf = base_dir_ + "/stremio-updater.bin", root = data_dir_, pid = static_cast<long>(getpid())]() {
+        const auto fail = [&](const std::string &why) {
+            std::lock_guard<std::mutex> g(job->lock);
+            job->error = why;
+            job->phase = UpdateJob::failed;
+        };
+        const std::vector<std::string> names = settings_files(root);
+        std::string text = std::string("SXF1\n") + kTitleId + "\n" + std::to_string(pid) + "\n" + std::to_string(names.size()) + "\n";
+        for (const std::string &name : names)
+        {
+            std::string data;
+            if (!read_file(root + "/" + name, data))
+                return fail("Your settings could not be read.");
+            text += name + " " + std::to_string(data.size()) + "\n" + data;
+        }
+        if (names.empty())
+            return fail("Your settings could not be read.");
+        std::string why, line;
+        const int fd = start_helper(elf, &why);
+        if (fd < 0)
+            return fail(why);
+        if (!send_all(fd, text.data(), text.size()) || !read_line(fd, &line) || line != "saved")
+        {
+            close(fd);
+            return fail(starts_with(line, "fail ") ? line.substr(5) : "The helper did not answer.");
+        }
+        if (!send_all(fd, "apply\n", 6) || !read_line(fd, &line) || line != "applying")
+        {
+            close(fd);
+            return fail("The helper stopped.");
+        }
+        // The connection stays open until the app has closed: the helper is waiting for that.
+        job->closing_since = now_seconds();
+        job->phase = UpdateJob::closing;
+    });
+}
+
 void Session::update_start()
 {
     if (!update_offer_ || update_job_)
@@ -234,30 +402,10 @@ void Session::update_start()
             job->error = why;
             job->phase = UpdateJob::failed;
         };
-        std::string program;
-        if (!read_file(elf, program) || program.size() < 64)
-            return fail("The update helper is missing from the app.");
-        const int fd = socket(AF_INET, SOCK_STREAM, 0);
+        std::string why;
+        const int fd = start_helper(elf, &why);
         if (fd < 0)
-            return fail("No network connection could be opened.");
-        timeval tv{60, 0};
-        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-        sockaddr_in addr{};
-        addr.sin_family = AF_INET;
-        addr.sin_port = htons(9021);
-        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        if (connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) != 0)
-        {
-            close(fd);
-            return fail("The payload loader did not answer (port 9021). Is it running?");
-        }
-        // The loader reads the program, then hands the rest of this connection to it.
-        if (!send_all(fd, program.data(), program.size()))
-        {
-            close(fd);
-            return fail("The update helper could not be started.");
-        }
+            return fail(why);
         char head[900];
         std::snprintf(head, sizeof(head), "SXU2\n%s\n%ld\n%llu\n%s\n%s\n", kTitleId, pid, static_cast<unsigned long long>(offer.size),
                       offer.sha256.c_str(), offer.version.c_str());
@@ -353,6 +501,17 @@ void Session::update_poll()
         update_offer_pending_ = false;
         update_open = true;
     }
+    // After an update offer, and only on a quiet screen.
+    if (storage_size_ > 0 && !watching && !update_open && !update_job_ && !dropdown_open && !sign_in_open && !sign_in_screen)
+    {
+        update_dialog = UpdateState();
+        update_dialog.storage = true;
+        char size[32];
+        std::snprintf(size, sizeof(size), "%.0f GB", static_cast<double>(storage_size_) / 1e9);
+        update_dialog.size = size;
+        storage_size_ = 0;
+        update_open = true;
+    }
     if (!update_job_)
         return;
     UpdateJob &job = *update_job_;
@@ -409,10 +568,12 @@ void Session::update_confirm()
     switch (update_dialog.phase)
     {
     case UpdateState::Phase::offer:
-        if (update_dialog.selected == 0)
+        if (update_dialog.selected == 0 && update_dialog.storage)
+            storage_start();
+        else if (update_dialog.selected == 0)
             update_start();
         else
-            update_open = false;
+            update_back();
         break;
     case UpdateState::Phase::failed:
     case UpdateState::Phase::current:
@@ -428,6 +589,10 @@ void Session::update_back()
     switch (update_dialog.phase)
     {
     case UpdateState::Phase::offer:
+        if (update_dialog.storage) // not again today
+            write_file(data_dir_ + "/storage-asked", std::to_string(now_epoch_ms()));
+        update_open = false;
+        break;
     case UpdateState::Phase::failed:
     case UpdateState::Phase::current:
         update_open = false;

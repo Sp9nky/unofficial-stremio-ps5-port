@@ -366,6 +366,7 @@ bool TexCache::init(const std::string &dir, hui::gfx::Renderer *renderer, int wo
     renderer_ = renderer;
     gpu::prepare(); // the GL thread: the copy shader is ready before the first picture
     make_dirs(dir_);
+    prune_files(dir_, 256ll << 20); // of the 512 MB the app asks the console for (downloadDataSize)
     stopping_ = false;
     for (int i = 0; i < workers; ++i)
         threads_.emplace_back([this] { worker(); });

@@ -3,7 +3,9 @@
 // Run with tools/tests/run_netstream_test.sh.
 #include <cstdio>
 #include <cstdlib>
+#include <chrono>
 #include <string>
+#include <thread>
 
 extern "C" {
 #include <libavformat/avio.h>
@@ -17,7 +19,6 @@ int main(int argc, char** argv) {
 	const std::string port = argc > 1 ? argv[1] : "18998";
 	const std::string base = "http://127.0.0.1:" + port;
 	http_init("");
-	NetStream::set_cache_dir("/tmp");
 	const long long size = 130ll * 1024 * 1024;
 	int bad = 0;
 
@@ -27,6 +28,13 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 	printf("size %lld, parallel\n", static_cast<long long>(ns.size()));
+	int64_t live_size = 0;
+	NetStream::live_ready(8 << 20, &live_size);
+	if (live_size != size) {
+		puts("FAIL: the file being downloaded is not known");
+		return 1;
+	}
+	while (NetStream::live_ready(8 << 20, &live_size) < 8 << 20) std::this_thread::sleep_for(std::chrono::milliseconds(5));
 	std::string chunk(1 << 20, 0);
 	long long pos = 0;
 	while (pos < size) {
@@ -42,6 +50,15 @@ int main(int argc, char** argv) {
 			}
 		}
 		pos += n;
+	}
+	// Jumps: into what is already here, and back to the start, which is not.
+	for (long long to : {100ll << 20, 3ll, (129ll << 20) + 5}) {
+		ns.seek(to, SEEK_SET);
+		const int n = ns.read(reinterpret_cast<uint8_t*>(&chunk[0]), 1000);
+		if (n <= 0 || static_cast<uint8_t>(chunk[0]) != static_cast<uint8_t>((to * 31 + (to >> 16)) & 0xFF)) {
+			printf("FAIL: after a jump to %lld\n", to);
+			bad++;
+		}
 	}
 	const std::string failure = ns.failure();
 	HttpResponse h = http_get(base + "/__hits", 5);

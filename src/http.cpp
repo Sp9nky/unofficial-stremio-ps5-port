@@ -1,6 +1,7 @@
 #include "http.h"
 
 #include <curl/curl.h>
+#include <sys/socket.h>
 
 #include "util.h"
 
@@ -44,6 +45,10 @@ extern "C" int console_curl_nonblocking(int socket);  // native/console_curl.c
 
 static int on_socket(void*, curl_socket_t s, curlsocktype) {
 	console_curl_nonblocking(s);  // without it a finished request can hang
+	// The console's own buffer is 64 KB, which is all that can be under way at a time: about 2 MB/s from a host 57 ms
+	// away, against 7 with this (measured on a PS5). It refuses 1 MB and takes 512 KB.
+	for (int size = 1 << 20; size >= 1 << 17; size /= 2)
+		if (setsockopt(s, SOL_SOCKET, SO_RCVBUF, &size, sizeof(size)) == 0) break;
 	return CURL_SOCKOPT_OK;
 }
 #endif

@@ -79,7 +79,11 @@ void draw_update(hui::gfx::DrawList &list, const Env &env, const UpdateState &s,
     constexpr float kW = 880.0f, kPad = 48.0f, kRow = 76.0f, kGap = 12.0f;
     list.rounded_rect({0, 0, theme::kScreenW, theme::kScreenH}, 0, theme::ground.with_alpha(0.94f * t));
 
-    const char *title = s.phase == Phase::offer          ? "Update available"
+    const char *title = s.storage ? (s.phase == Phase::offer        ? "Free up storage"
+                                     : s.phase == Phase::installing ? "Saving your settings"
+                                     : s.phase == Phase::closing    ? "Freeing up storage"
+                                                                    : "The storage was not freed")
+                        : s.phase == Phase::offer        ? "Update available"
                         : s.phase == Phase::downloading  ? "Downloading the update"
                         : s.phase == Phase::installing   ? "Getting it ready"
                         : s.phase == Phase::closing      ? "Updating"
@@ -87,6 +91,9 @@ void draw_update(hui::gfx::DrawList &list, const Env &env, const UpdateState &s,
                                                          : "You are up to date";
     // Which pieces this state has decides the height.
     std::vector<std::string> notes = s.notes;
+    if (s.storage)
+        notes = {"This version needs less than 1 GB of it.", "Stremio closes and leaves the home screen for a moment,",
+                 "then comes back by itself. You stay signed in."};
     if (notes.size() > 5)
         notes.resize(5);
     float body = 0.0f;
@@ -125,8 +132,9 @@ void draw_update(hui::gfx::DrawList &list, const Env &env, const UpdateState &s,
     {
     case Phase::offer:
     {
-        text(list, env.fonts.semibold, "Version " + s.version, x, y + 34.0f, 34.0f, theme::ink);
-        text(list, env.fonts.regular, s.size, x + w, y + 34.0f, 26.0f, theme::ink_3, Align::right);
+        text(list, env.fonts.semibold, s.storage ? "Stremio keeps " + s.size + " of your console's storage" : "Version " + s.version, x, y + 34.0f, 34.0f, theme::ink);
+        if (!s.storage)
+            text(list, env.fonts.regular, s.size, x + w, y + 34.0f, 26.0f, theme::ink_3, Align::right);
         y += 44.0f;
         if (!notes.empty())
         {
@@ -146,7 +154,7 @@ void draw_update(hui::gfx::DrawList &list, const Env &env, const UpdateState &s,
         }
         y += 40.0f;
         const float pos = std::clamp(s.pos >= 0.0f ? s.pos : static_cast<float>(s.selected), 0.0f, 1.0f);
-        button(list, env, {x, y, w, kRow}, "Update now", true, 1.0f - pos, Color::rgb(0xffffff));
+        button(list, env, {x, y, w, kRow}, s.storage ? "Free it up now" : "Update now", true, 1.0f - pos, Color::rgb(0xffffff));
         button(list, env, {x, y + kRow + kGap, w, kRow}, "Later", false, pos, theme::ink_2);
         ring(list, {x, y + pos * (kRow + kGap), w, kRow}, pos < 0.5f);
         hint(list, env, r.cx(), r.y + r.h + 62.0f, true, false, "");
@@ -157,7 +165,7 @@ void draw_update(hui::gfx::DrawList &list, const Env &env, const UpdateState &s,
     {
         const bool download = s.phase == Phase::downloading;
         bar(list, {x, y + 40.0f, w, 12.0f}, s.progress, clock, !download);
-        const std::string left = download ? s.detail : std::string("Checking it, then putting it in place");
+        const std::string left = download ? s.detail : std::string(s.storage ? "Making a safe copy first" : "Checking it, then putting it in place");
         text(list, env.fonts.regular, left, x, y + 40.0f + 12.0f + 38.0f, 26.0f, theme::ink_2);
         if (download && !s.left.empty())
             text(list, env.fonts.regular, s.left, x + w, y + 40.0f + 12.0f + 38.0f, 26.0f, theme::ink_3, Align::right);
@@ -167,8 +175,8 @@ void draw_update(hui::gfx::DrawList &list, const Env &env, const UpdateState &s,
     case Phase::closing:
     {
         text(list, env.fonts.regular, "The app closes now.", x, y + 40.0f + 26.0f, 28.0f, theme::ink);
-        text(list, env.fonts.regular, "A message on the console says when the new version", x, y + 40.0f + 70.0f, 26.0f, theme::ink_2);
-        text(list, env.fonts.regular, "is in place. Then open Stremio again.", x, y + 40.0f + 106.0f, 26.0f, theme::ink_2);
+        text(list, env.fonts.regular, s.storage ? "It leaves the home screen for a moment. A message" : "A message on the console says when the new version", x, y + 40.0f + 70.0f, 26.0f, theme::ink_2);
+        text(list, env.fonts.regular, s.storage ? "on the console says when you can open it again." : "is in place. Then open Stremio again.", x, y + 40.0f + 106.0f, 26.0f, theme::ink_2);
         break;
     }
     case Phase::failed:

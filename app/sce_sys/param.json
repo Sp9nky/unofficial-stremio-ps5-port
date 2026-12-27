@@ -15,8 +15,8 @@
   "conceptId": "77711",
   "contentBadgeType": 1,
   "contentId": "UP9000-PPSA77711_00-STREMIOPS5000001",
-  "contentVersion": "01.003.001",
-  "downloadDataSize": 16384,
+  "contentVersion": "01.004.000",
+  "downloadDataSize": 512,
   "gameIntent": {
     "permittedIntents": [
       {

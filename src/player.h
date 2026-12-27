@@ -61,6 +61,7 @@ public:
 	bool paused() const { return paused_; }
 	void set_paused(bool p);
 	bool buffering(int* percent = nullptr) const;
+	void start_progress(int64_t* have, int64_t* need);  // bytes here of those it takes to start playing
 
 	double position();  // seconds; the seek target while a seek is pending
 	double duration() const { return duration_; }
@@ -245,6 +246,7 @@ private:
 	std::atomic<int> buffer_percent_{0};
 	int stalls_ = 0;       // index into kBufferTargets: grows each time the stream falls behind
 	int stall_count_ = 0;  // for the log
+	std::atomic<int64_t> start_bytes_{0};  // start_target_ in bytes, 0 until the file is open
 	double start_target_ = 0;  // seconds to buffer at least, from the file's bitrate
 
 	// Subtitles inside the file

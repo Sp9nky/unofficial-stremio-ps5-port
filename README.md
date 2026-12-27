@@ -1,16 +1,12 @@
 # Unofficial Stremio PS5 Port
 
 [![Support me on Ko-fi](https://img.shields.io/badge/Ko--fi-Support_this_project-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/sp9nky)
-[![Join the beta on Discord](https://img.shields.io/badge/Discord-Join_the_beta-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/fJzFmvFqVf)
+[![Join us on Discord](https://img.shields.io/badge/Discord-Join_us-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/fJzFmvFqVf)
 
 > [!IMPORTANT]
-> **We need beta testers!** The next version is being tested right now, and I need
-> people with a jailbroken PS5 to try the test builds on different consoles, TVs,
-> networks and streams, and tell me what works and what doesn't. Join the beta
-> Discord server to get the test builds and report what you find:
-> **https://discord.gg/fJzFmvFqVf**
-
-> [!IMPORTANT]
+> **Version 1.4 gives back the 19 GB of storage older versions reserved.** See
+> [What's new in 1.4](#whats-new-in-14).
+>
 > **Version 1.3.1 has a redesigned player.** See [What's new in 1.3.1](#whats-new-in-131).
 >
 > **Version 1.3 changes how the app is installed and updated:** releases now ship a
@@ -67,6 +63,24 @@ watch it, all with the DualSense.
 </table>
 
 The titles and artwork in these pictures are invented (made by `tools/preview`).
+
+## What's new in 1.4
+
+- **Stremio no longer reserves 19 GB.** It now asks the console for about 0.6 GB. Torrents and
+  direct links are kept in memory while you watch, not on the console's storage.
+- **"Free up storage".** The console keeps the old 19 GB reserved after an update, so the app
+  offers to give it back when it starts. It closes for about half a minute and keeps your
+  settings and sign-in. The app's place on the home screen and its play time can reset. This
+  needs [ShadowMountPlus](https://github.com/drakmor/ShadowMountPlus); without it, delete the
+  app and install it again, then sign in.
+- **Faster direct links** (Real-Debrid, Torbox...): they download faster and load up to 1 GB
+  ahead, so high-bitrate 4K films buffer less.
+- **Torrents start faster,** and slow peers hold up the start less.
+- **The loading screen shows real progress** towards the moment the video starts.
+- **Updates and "Free up storage" cure a stuck ShadowMountPlus,** which could stop the app from
+  starting after it was closed and opened again quickly.
+- **Releases are built by GitHub from this repository.** To check a download:
+  `gh attestation verify PPSA77711.zip --repo Sp9nky/unofficial-stremio-ps5-port`
 
 ## What's new in 1.3.1
 
@@ -240,8 +254,8 @@ start-up). To update by hand, close Stremio first, then replace the folder.
 > Version 1.0 keeps the title ID `PPSA77711`, but it is a game-type title: it
 > appears in the **Games** section, where 0.x was under Media.
 
-The app keeps its settings, artwork cache, read-ahead caches and log in its
-own storage (`/download0/stremio`, up to 16 GB), the same place as before, so
+The app keeps its settings, artwork cache and log in its
+own storage (`/download0/stremio`, 512 MB), the same place as before, so
 your sign-in should carry over; if it doesn't, sign in again.
 
 ## Controls
