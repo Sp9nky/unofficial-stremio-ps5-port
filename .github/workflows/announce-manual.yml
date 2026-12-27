@@ -1,0 +1,26 @@
+name: Announce a release manually
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to announce (pings @everyone)
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  announce:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post to Discord
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          release=$(gh api "repos/$REPO/releases/tags/$TAG")
+          jq '{content: "@everyone **New update: \(.tag_name)**\n\n\((.body // "")[0:1700])\n\n\(.html_url)", allowed_mentions: {parse: ["everyone"]}}' <<<"$release" |
+          curl --fail -sS -H "Content-Type: application/json" -d @- "$WEBHOOK"
