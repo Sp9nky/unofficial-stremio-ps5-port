@@ -11,6 +11,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <strings.h>
 #include <ctime>
 #include <mutex>
 
@@ -27,12 +28,35 @@ void log_open(const std::string& path) {
 	g_log = fopen(path.c_str(), "w");
 }
 
+std::string hide_addresses(const std::string& text) {
+	std::string out;
+	size_t at = 0;
+	while (true) {
+		size_t p = at;
+		// "http://" or "https://", in any case
+		for (; p < text.size(); ++p)
+			if (strncasecmp(text.c_str() + p, "http://", 7) == 0 || strncasecmp(text.c_str() + p, "https://", 8) == 0) break;
+		if (p >= text.size()) return out + text.substr(at);
+		const size_t host = text.find("://", p) + 3;
+		const size_t end = std::min(text.find_first_of(" \t\r\n\"'<>", host), text.size());
+		const size_t path = std::min(text.find_first_of("/?#\\", host), end);
+		// A name and password before the host go too.
+		const size_t user = text.rfind('@', path);
+		const size_t from = user != std::string::npos && user >= host && user < path ? user + 1 : host;
+		out += text.substr(at, host - at) + text.substr(from, path - from);
+		if (end > path + 1) out += "/...";
+		at = end;
+	}
+}
+
 void dlog(const char* fmt, ...) {
-	char buf[2048];
+	char text[2048];
 	va_list ap;
 	va_start(ap, fmt);
-	vsnprintf(buf, sizeof(buf), fmt, ap);
+	vsnprintf(text, sizeof(text), fmt, ap);
 	va_end(ap);
+	const std::string line_text = hide_addresses(text);
+	const char* buf = line_text.c_str();
 	std::lock_guard<std::mutex> lock(g_log_mutex);
 #ifdef PLATFORM_PS5
 	// The kernel log (klogsrv, port 3232).

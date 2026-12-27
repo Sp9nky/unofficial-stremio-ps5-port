@@ -10,7 +10,9 @@ using json = nlohmann::json;
 
 // Logging goes to stdout and to <data dir>/log.txt (opened by log_open).
 void log_open(const std::string& path);
+// Web addresses are cut to their site: an addon's or a debrid service's carry the person's own key, and logs get shared.
 void dlog(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
+std::string hide_addresses(const std::string& text);
 
 // Strings
 std::string trim(const std::string& s);

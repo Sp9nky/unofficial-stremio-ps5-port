@@ -81,6 +81,9 @@ The titles and artwork in these pictures are invented (made by `tools/preview`).
   server is set, torrents play through it, and "Play torrents with" switches back to the
   console. The app no longer asks a server to convert videos.
 - **Fixed:** the subtitles message stayed on screen after leaving the loading screen.
+- **The log no longer contains private links.** Web addresses are cut to the name of the site,
+  because those of add-ons and debrid services can carry your personal key. If you share a log
+  from an older version, remove them first.
 
 ## What's new in 1.4
 
