@@ -26,7 +26,7 @@ jobs:
           MESSAGE_ID: ${{ inputs.message_id }}
         run: |
           release=$(gh api "repos/$REPO/releases/tags/$TAG")
-          jq '{content: "@everyone **New update: \(.tag_name)**\n<\(.html_url)>", allowed_mentions: {parse: ["everyone"]}}' <<<"$release" > message.json
+          jq '{content: "@everyone **New update: \(.tag_name)**\n\(.html_url)", allowed_mentions: {parse: ["everyone"]}}' <<<"$release" > message.json
           method=POST
           target="$WEBHOOK"
           if [ -n "$MESSAGE_ID" ]; then
