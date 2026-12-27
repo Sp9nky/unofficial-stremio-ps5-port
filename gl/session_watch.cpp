@@ -470,6 +470,9 @@ void Session::watch_start(const std::string &url, const std::vector<std::string>
     w_subs_.clear();
     w_sub_active_ = -1;
     w_sub_delay_ = 0;
+    playing.scrub = -1;
+    playing.menu = false;
+    w_stick_since_ = -1;
     subtitle_shown_.clear();
     w_last_save_ = now_seconds();
     w_last_saved_pos_ = -1;
@@ -731,7 +734,8 @@ void Session::watch_update()
         w_stats_logged_ = now;
         dlog("player: %s", playing.stats.c_str());
     }
-    playing.controls = now < w_info_until_ || playing.paused || playing.menu;
+    playing.has_next = !next_episode_id().empty();
+    playing.controls = now < w_info_until_ || playing.paused || playing.menu || playing.scrub >= 0;
     if (playing.menu && w_menu_dirty_)
         watch_build_menu();
 
@@ -1196,145 +1200,218 @@ void Session::watch_input(const hui::InputFrame &in)
             watch_stop(false);
         return;
     }
-    const bool any = in.pressed != 0 || in.nav != Direction::none;
-    if (any)
+    const bool hidden = !playing.controls;
+    if (in.pressed != 0 || in.nav != Direction::none)
         watch_show_info();
+    if (hidden)
+        playing.focus = kButtonPlay;
+
+    // The same everywhere, menu or not.
+    if (in.is_pressed(Action::touch))
+        player_.set_paused(!player_.paused());
+    else if (in.is_pressed(Action::west))
+        watch_next_sub();
+    else if (in.is_pressed(Action::north))
+        watch_next_audio();
+    else if (in.is_pressed(Action::jump_prev) || in.is_pressed(Action::jump_next))
+    {
+        watch_menu_adjust(kSetTiming, in.is_pressed(Action::jump_next) ? 1 : -1);
+        if (!playing.menu)
+            say("Subtitle timing " + playing.subtitle_delay);
+    }
 
     if (playing.menu)
     {
-        if (in.is_pressed(Action::page_prev))
-            menu_set_tab(playing, playing.menu_column - 1);
-        else if (in.is_pressed(Action::page_next))
-            menu_set_tab(playing, playing.menu_column + 1);
-        else if (in.nav == Direction::left)
+        const int setting = menu_setting(playing, playing.menu_row);
+        if (in.nav == Direction::up)
             menu_move(playing, -1);
-        else if (in.nav == Direction::right)
+        else if (in.nav == Direction::down)
             menu_move(playing, 1);
-        if (in.is_pressed(Action::confirm))
+        else if (in.nav == Direction::left || in.nav == Direction::right)
+            watch_menu_adjust(setting, in.nav == Direction::right ? 1 : -1);
+        else if (in.is_pressed(Action::page_prev))
+            menu_move(playing, -7);
+        else if (in.is_pressed(Action::page_next))
+            menu_move(playing, 7);
+        else if (in.is_pressed(Action::confirm))
             watch_menu_confirm();
-        if (in.is_pressed(Action::west))
-            w_sub_delay_ = 0;
-        if (in.is_pressed(Action::jump_prev))
-            w_sub_delay_ -= 0.25;
-        if (in.is_pressed(Action::jump_next))
-            w_sub_delay_ += 0.25;
-        if (in.is_pressed(Action::back) || in.is_pressed(Action::menu) || in.is_pressed(Action::touch))
-        {
+        else if (in.is_pressed(Action::menu) && playing.menu_column != kTabSettings)
+            menu_open(playing, kTabSettings);
+        else if (in.is_pressed(Action::back) || in.is_pressed(Action::menu))
             playing.menu = false;
-            watch_show_info();
-        }
         if (playing.menu)
             watch_build_menu();
         return;
     }
 
-    if (in.is_pressed(Action::confirm) || in.is_pressed(Action::touch))
+    watch_scrub_stick(in);
+    const bool dpad = !in.nav_from_stick; // the stick moves through the film, the D-pad between the buttons
+    if (in.is_pressed(Action::back))
     {
-        player_.set_paused(!player_.paused());
+        if (playing.scrub >= 0)
+            playing.scrub = -1; // stay where we are
+        else
+            watch_stop(false);
     }
-    else if (in.nav == Direction::up || in.is_pressed(Action::menu))
+    else if (in.is_pressed(Action::confirm))
     {
-        watch_build_menu();
-        menu_open(playing);
+        if (playing.scrub >= 0 && playing.focus != kButtonBack && playing.focus != kButtonForward)
+            watch_scrub_commit();
+        else
+            watch_press(playing.focus);
     }
-    else if (in.is_pressed(Action::l3))
-    {
-        watch_seek(0);
-    }
-    else if (in.nav == Direction::left)
-    {
-        watch_seek(player_.position() - 10);
-    }
-    else if (in.nav == Direction::right)
-    {
-        watch_seek(player_.position() + 10);
-    }
+    else if (in.is_pressed(Action::menu))
+        watch_press(kButtonSettings);
     else if (in.is_pressed(Action::page_prev))
-    {
-        watch_seek(player_.position() - 60);
-    }
+        watch_scrub(-60);
     else if (in.is_pressed(Action::page_next))
+        watch_scrub(60);
+    else if (dpad && !hidden && in.nav == Direction::left)
+        focus_move(playing, -1);
+    else if (dpad && !hidden && in.nav == Direction::right)
+        focus_move(playing, 1);
+    else if (dpad && !hidden && in.nav == Direction::up && playing.focus >= kButtonAudio)
+        watch_press(playing.focus);
+    else if (dpad && !hidden && in.nav == Direction::down)
+        w_info_until_ = 0;
+}
+
+void Session::watch_press(int button)
+{
+    switch (button)
     {
-        watch_seek(player_.position() + 60);
-    }
-    else if (in.is_pressed(Action::west))
-    {
-        // Cycle: off, each subtitle, off.
-        const int n = static_cast<int>(w_subs_.size());
-        if (n == 0)
-        {
-            say("No subtitles for this video");
-        }
-        else
-        {
-            int next = w_sub_active_ + 1;
-            if (next >= n)
-                next = -1;
-            watch_select_sub(next);
-        }
-    }
-    else if (in.is_pressed(Action::north))
-    {
-        const auto tracks = player_.audio_tracks();
-        if (tracks.size() < 2)
-        {
-            say(tracks.empty() ? "No audio" : "Only one audio track");
-        }
-        else
-        {
-            std::size_t cur = 0;
-            for (std::size_t i = 0; i < tracks.size(); ++i)
-                if (tracks[i].stream == player_.audio_stream())
-                    cur = i;
-            const auto &t = tracks[(cur + 1) % tracks.size()];
-            player_.select_audio(t.stream);
-            say("Audio: " + t.label);
-        }
-    }
-    else if (in.is_pressed(Action::jump_prev))
-    {
-        w_sub_delay_ -= 0.25;
-        say("Subtitle delay " + std::to_string(static_cast<int>(std::lround(w_sub_delay_ * 1000))) + " ms");
-    }
-    else if (in.is_pressed(Action::jump_next))
-    {
-        w_sub_delay_ += 0.25;
-        say("Subtitle delay " + std::to_string(static_cast<int>(std::lround(w_sub_delay_ * 1000))) + " ms");
-    }
-    else if (in.is_pressed(Action::back))
-    {
+    case kButtonRestart:
+        playing.scrub = -1;
+        watch_seek(0);
+        break;
+    case kButtonBack:
+        watch_scrub(-10);
+        break;
+    case kButtonPlay:
+        player_.set_paused(!player_.paused());
+        break;
+    case kButtonForward:
+        watch_scrub(10);
+        break;
+    case kButtonNext:
+        if (next_episode_id().empty())
+            break;
         watch_stop(false);
+        watch_next_episode();
+        break;
+    default:
+        playing.scrub = -1;
+        watch_build_menu();
+        menu_open(playing, button - kButtonAudio);
     }
+}
+
+// Presses add up and the film jumps once, when they stop: every jump has to fill the buffer again.
+void Session::watch_scrub(double seconds)
+{
+    scrub_by(playing, seconds);
+    w_scrub_at_ = now_seconds();
+    watch_show_info();
+}
+
+void Session::watch_scrub_commit()
+{
+    const double target = playing.scrub;
+    playing.scrub = -1;
+    watch_seek(target);
+}
+
+// The left stick: a flick is 10 seconds, holding it runs through the film, faster the further and longer.
+void Session::watch_scrub_stick(const hui::InputFrame &in)
+{
+    const double now = now_seconds();
+    if (std::fabs(in.stick_x) < 0.3f)
+        w_stick_since_ = -1;
+    else if (w_stick_since_ < 0)
+    {
+        if (in.nav_from_stick && (in.nav == hui::Direction::left || in.nav == hui::Direction::right))
+        {
+            w_stick_since_ = now;
+            watch_scrub(in.nav == hui::Direction::right ? 10 : -10);
+        }
+    }
+    else if (const double held = now - w_stick_since_ - 0.35; held > 0)
+        watch_scrub(in.stick_x * scrub_speed(held, playing.duration) * std::min(0.1, now - w_stick_tick_));
+    w_stick_tick_ = now;
+    if (playing.scrub >= 0 && now - w_scrub_at_ > 0.45)
+        watch_scrub_commit();
+}
+
+void Session::watch_next_sub()
+{
+    // Cycle: off, each subtitle, off.
+    const int n = static_cast<int>(w_subs_.size());
+    if (n == 0)
+        say("No subtitles for this video");
+    else
+        watch_select_sub(w_sub_active_ + 1 >= n ? -1 : w_sub_active_ + 1);
+}
+
+void Session::watch_next_audio()
+{
+    const auto tracks = player_.audio_tracks();
+    if (tracks.size() < 2)
+    {
+        say(tracks.empty() ? "No audio" : "Only one audio track");
+        return;
+    }
+    std::size_t cur = 0;
+    for (std::size_t i = 0; i < tracks.size(); ++i)
+        if (tracks[i].stream == player_.audio_stream())
+            cur = i;
+    const auto &t = tracks[(cur + 1) % tracks.size()];
+    player_.select_audio(t.stream);
+    say("Audio: " + t.label);
 }
 
 void Session::watch_menu_confirm()
 {
-    const int row = playing.menu_row;
-    if (playing.menu_column == kTabAudio)
+    const int row = playing.menu_row, setting = menu_setting(playing, row);
+    if (setting == kSetSize)
+        watch_menu_adjust(kSetSize, playing.sub_size == 2 ? -2 : 1);
+    else if (setting == kSetTiming)
+        w_sub_delay_ = 0;
+    else if (setting == kSetAutoplay)
+        watch_menu_adjust(kSetAutoplay, 1);
+    else if (playing.menu_column == kTabSubtitles)
+        watch_select_sub(row - 1);
+    else
     {
         const auto tracks = player_.audio_tracks();
         if (row < static_cast<int>(tracks.size()) &&
             tracks[static_cast<std::size_t>(row)].stream != player_.audio_stream())
             player_.select_audio(tracks[static_cast<std::size_t>(row)].stream);
     }
-    else if (playing.menu_column == kTabSubtitles)
+}
+
+void Session::watch_menu_adjust(int setting, int step)
+{
+    if (setting == kSetTiming)
     {
-        watch_select_sub(row - 1);
+        w_sub_delay_ += 0.25 * step;
+        watch_build_menu(); // its text
     }
-    else if (playing.menu_column == kTabAppearance)
+    else if (setting == kSetSize)
     {
-        if (row == kDelayEarlier)
-            w_sub_delay_ -= 0.25;
-        else if (row == kDelayLater)
-            w_sub_delay_ += 0.25;
-        else
-        {
-            static const char *sizes[] = {"sub-s", "sub-m", "sub-l"};
-            prefs_.sub_size = sizes[row];
-            playing.sub_size = row;
-            save_prefs();
-            refresh_settings();
-        }
+        static const char *sizes[] = {"sub-s", "sub-m", "sub-l"};
+        const int size = std::clamp(playing.sub_size + step, 0, 2);
+        if (size == playing.sub_size)
+            return;
+        playing.sub_size = size;
+        prefs_.sub_size = sizes[size];
+        save_prefs();
+        refresh_settings();
+    }
+    else if (setting == kSetAutoplay)
+    {
+        prefs_.autoplay_next = !prefs_.autoplay_next;
+        save_prefs();
+        refresh_settings();
     }
 }
 
@@ -1366,6 +1443,7 @@ void Session::watch_build_menu()
     char delay[48];
     std::snprintf(delay, sizeof(delay), "%+.2f s", w_sub_delay_);
     playing.subtitle_delay = delay;
+    playing.autoplay = prefs_.autoplay_next;
 }
 
 // ---------------------------------------------------------------------------

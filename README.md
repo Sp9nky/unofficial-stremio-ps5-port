@@ -246,19 +246,19 @@ your sign-in should carry over; if it doesn't, sign in again.
 | | △ | mark the episode watched / not watched |
 | Title page, streams | ✕ | play |
 | | □ | play with the streaming server |
-| Player | ✕ or touchpad | pause / play |
-| | D-pad left / right | seek 10 s |
-| | L1 / R1 | seek 1 min |
-| | L3 | back to the start |
+| Player | Left stick left / right | move through the film: a flick is 10 s, hold to go faster, let go to jump there |
+| | L1 / R1 | back / forward 1 min |
+| | L2 / R2 | subtitle timing -/+ 0.25 s |
 | | □ / △ | next subtitle / next audio track |
-| | L2 / R2 | subtitle delay -/+ 0.25 s |
-| | D-pad up or Options | player settings: audio, subtitles, appearance, info |
-| Player settings | L1 / R1 | previous / next tab |
-| | D-pad left / right, ✕ | move, choose |
-| | □ | subtitle delay back to zero |
-| | L2 / R2 | subtitle delay -/+ 0.25 s |
-| | ○ or Options | close |
-| | ○ | stop |
+| | Touchpad | pause / play |
+| | Options | player settings |
+| | D-pad, ✕ | move between the buttons on screen, press one (pause / play when they are hidden) |
+| | D-pad down | hide the buttons |
+| Player menus | D-pad up / down, ✕ | move, choose |
+| | D-pad left / right | change size, timing or next episode; ✕ on timing sets it back to zero |
+| | L1 / R1 | a page up / down |
+| | ○ | close |
+| Player | ○ | stop, or cancel the jump while moving through the film |
 
 ## Building
 

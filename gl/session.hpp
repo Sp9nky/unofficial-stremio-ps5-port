@@ -383,6 +383,13 @@ class Session
     void watch_show_info();
     void watch_build_menu();
     void watch_menu_confirm();
+    void watch_menu_adjust(int setting, int step);
+    void watch_press(int button);
+    void watch_scrub(double seconds);
+    void watch_scrub_stick(const hui::InputFrame &input);
+    void watch_scrub_commit();
+    void watch_next_sub();
+    void watch_next_audio();
     void watch_select_sub(int index);
     void watch_load_addon_subtitles();
     void watch_auto_subtitles();
@@ -514,6 +521,9 @@ class Session
     std::vector<WatchSub> w_subs_;
     int w_sub_active_ = -1; // index in w_subs_, -1 off
     double w_sub_delay_ = 0;
+    double w_scrub_at_ = 0;     // the last push while moving through the film
+    double w_stick_since_ = -1; // when the stick was pushed over, -1 at rest
+    double w_stick_tick_ = 0;
     double w_info_until_ = 0, w_last_save_ = 0, w_last_saved_pos_ = -1;
     double w_lib_tick_ = 0, w_lib_push_ = 0;
     bool w_lib_watched_sent_ = false;

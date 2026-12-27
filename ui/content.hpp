@@ -156,13 +156,17 @@ struct PlayerState
     std::string subs;       // "Greek", "Off"
     std::string line;       // the subtitle on screen
     bool controls = true;   // shown on a button press, hidden after a few seconds
-    bool menu = false;      // the settings bar (player_menu.hpp)
+    int focus = 2;          // the button under the cursor (PlayerButton in player_menu.hpp)
+    bool has_next = false;  // there is a next episode
+    double scrub = -1.0;    // where the film will jump to, negative when not moving through it
+    bool menu = false;      // the menu over the last three buttons
     std::vector<std::string> audio_tracks;
     std::vector<std::string> subtitle_tracks;
     int audio_active = 0;
     int subtitle_active = 0;
-    int menu_column = 0;    // the open tab
-    int menu_row = 0;       // the card under the cursor
+    int menu_column = 0;    // whose menu it is (PlayerTab)
+    int menu_row = 0;
+    bool autoplay = true;   // the next episode starts by itself
     std::string stats;           // "H264 1920x800 (hardware) · 24 fps · buffered 12.0s · dropped 0 of 450"
     int sub_size = 1;            // 0 small, 1 medium, 2 large
     std::string subtitle_delay;  // "+0.25 s"

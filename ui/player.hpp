@@ -1,5 +1,5 @@
 // What is drawn over the video: the controls, the paused and buffering
-// states, subtitles and the settings bar. The picture itself is the player's.
+// states, subtitles and the menus. The picture itself is the player's.
 
 #pragma once
 
@@ -24,6 +24,8 @@ class PlayerUi
 
   private:
     void draw_controls(hui::gfx::DrawList &list, float amount) const;
+    void draw_button(hui::gfx::DrawList &list, int button) const;
+    void draw_scrub(hui::gfx::DrawList &list) const;
     void draw_menu(hui::gfx::DrawList &list, float amount) const;
     void draw_buffering(hui::gfx::DrawList &list, float amount) const;
     void draw_subtitle(hui::gfx::DrawList &list) const;
@@ -31,7 +33,7 @@ class PlayerUi
     const Env &env_;
     hui::tween::Spring controls_;
     hui::tween::Spring menu_;
-    hui::tween::Spring menu_scroll_; // the first card shown, in cards
+    hui::tween::Spring menu_scroll_; // the first track shown, in rows
     int menu_tab_ = -1;              // the tab menu_scroll_ belongs to
     hui::tween::Spring paused_;
     hui::tween::Spring buffering_;
