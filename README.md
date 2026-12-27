@@ -67,6 +67,13 @@ watch it, all with the DualSense.
 
 The titles and artwork in these pictures are invented (made by `tools/preview`).
 
+## What's new in 1.5.1
+
+- **Fixed: a video could freeze at the very end,** and the next episode did not start. It
+  happened when the sound of a file ends a little before its picture, which is common. Thanks
+  to [CandyIsaChad](https://github.com/CandyIsaChad), who found and fixed it.
+- An episode that was about to start no longer starts after you have opened another title.
+
 ## What's new in 1.5
 
 - **Choose the add-on and the quality** right above the streams. □ opens the add-ons, △ the
