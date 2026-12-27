@@ -1,0 +1,28 @@
+name: Announce release to Discord
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  announce:
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post to Discord
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          TAG: ${{ github.event.release.tag_name }}
+          NOTES: ${{ github.event.release.body }}
+          URL: ${{ github.event.release.html_url }}
+        run: |
+          jq -n --arg tag "$TAG" --arg notes "$NOTES" --arg url "$URL" '
+            if $tag == "" then
+              {content: "Test: release announcements are connected.", allowed_mentions: {parse: []}}
+            else
+              {content: "@everyone **New update: \($tag)**\n\n\($notes[0:1700])\n\n\($url)", allowed_mentions: {parse: ["everyone"]}}
+            end' |
+          curl --fail -sS -H "Content-Type: application/json" -d @- "$WEBHOOK"
