@@ -279,6 +279,7 @@ void Session::open_title(const Title &t, const std::string &streams_video)
     ++d_gen_;
     ++d_meta_gen_;
     d_open_ = true;
+    autoplay_pending_ = false;
     want_streams_video_ = streams_video;
     resume_play_ = false;
 
@@ -379,6 +380,7 @@ void Session::close_detail()
     ++d_gen_;
     ++d_meta_gen_;
     d_open_ = false;
+    autoplay_pending_ = false;
 }
 
 void Session::detail_fill_title()

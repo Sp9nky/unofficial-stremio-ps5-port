@@ -163,6 +163,7 @@ void Player::open(const Options& opts) {
 	seek_req_ = false;
 	vdrop_ = adrop_ = opts.start > 0 ? opts.start : -1;
 	audio_end_pts_ = -1;
+	audio_clock_ended_ = false;
 	wall_base_pts_ = opts.start;
 	wall_base_time_ = now_seconds();
 	wall_running_ = false;
@@ -583,6 +584,7 @@ void Player::do_seek(double target) {
 	{
 		std::lock_guard<std::mutex> lock(clock_m_);
 		audio_end_pts_ = -1;
+		audio_clock_ended_ = false;
 		wall_base_pts_ = target;
 		wall_base_time_ = now_seconds();
 		pcm_.clear();
@@ -1167,6 +1169,7 @@ void Player::audio_thread() {
 			double end = (pts >= 0 ? pts : std::max(0.0, audio_end_pts_)) + double(n) / kOutRate;
 			if (pts < 0 && audio_end_pts_ >= 0) end = audio_end_pts_ + double(n) / kOutRate;
 			audio_end_pts_ = end;
+			audio_clock_ended_ = false;
 		}
 	}
 	av_channel_layout_uninit(&swr_layout);
@@ -1178,10 +1181,21 @@ void Player::audio_thread() {
 // Clock, buffering, presentation
 
 double Player::clock_locked() {
-	if (audio_stream_ >= 0 && pcm_.is_open()) {
-		if (audio_end_pts_ < 0) return wall_base_pts_;
+	if (audio_stream_ >= 0 && pcm_.is_open() && !audio_clock_ended_) {
+		double q = queued_audio_seconds();
 		double latency = 1024.0 / kOutRate;
-		return std::max(0.0, audio_end_pts_ - queued_audio_seconds() - latency);
+		if (audio_drained_ && aq_.count() == 0 && q < 0.02) {
+			// Audio finished while video still has frames: hand off seamlessly to the
+			// wall clock so remaining video frames play out and reach State::Ended.
+			double aclk = audio_end_pts_ < 0 ? wall_base_pts_ : std::max(0.0, audio_end_pts_ - q - latency);
+			audio_clock_ended_ = true;
+			wall_base_pts_ = aclk;
+			wall_base_time_ = now_seconds();
+		} else if (audio_end_pts_ < 0) {
+			return wall_base_pts_;
+		} else {
+			return std::max(0.0, audio_end_pts_ - q - latency);
+		}
 	}
 	if (!wall_running_) return wall_base_pts_;
 	return wall_base_pts_ + (now_seconds() - wall_base_time_);
