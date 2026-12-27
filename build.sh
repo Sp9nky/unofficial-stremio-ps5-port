@@ -56,6 +56,15 @@ fetch_pinned() { # <dir> <url> <full commit hash>
 # from ps5-native-app-boilerplate.
 BP="${BOILERPLATE_DIR:-$HOME/ps5-native-app-boilerplate}"
 fetch_pinned "$BP" https://github.com/drakmor/ps5-native-app-boilerplate.git f98de734b68b0b980d38ff03a330066afd6ae16d
+# Its zlib comes from zlib.net, which often answers GitHub's machines with something else. The same file from zlib's own
+# GitHub page, put where the script looks; it checks the SHA-256 again.
+ZLIB_ARCHIVE="$BP/.deps/native/zlib/zlib-1.3.2.tar.gz"
+if ! [ -e "$ZLIB_ARCHIVE" ]; then
+    mkdir -p "$(dirname "$ZLIB_ARCHIVE")"
+    wget -q -O "$ZLIB_ARCHIVE.part" https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.gz
+    echo "bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16  $ZLIB_ARCHIVE.part" | sha256sum --check --quiet
+    mv "$ZLIB_ARCHIVE.part" "$ZLIB_ARCHIVE"
+fi
 make -C "$BP" deps >/dev/null
 [ -f "$BP/runtime/libc.prx" ] || (cd "$BP" && bash tools/rebuild-libc.sh >/dev/null)
 (cd "$BP" && bash tools/build-host-tools.sh >/dev/null)
