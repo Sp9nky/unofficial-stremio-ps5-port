@@ -11,6 +11,9 @@
 > **https://discord.gg/fJzFmvFqVf**
 
 > [!IMPORTANT]
+> **Version 1.3 changes how the app is installed and updated:** releases now ship a
+> `.zip` of the app folder. See [What's new in 1.3](#whats-new-in-13).
+>
 > **Version 1.2 fixes a crash on HLS (`.m3u8`) streams**, such as live streams from addons.
 > See [What's new in 1.2](#whats-new-in-12).
 >
@@ -62,6 +65,14 @@ watch it, all with the DualSense.
 </table>
 
 The titles and artwork in these pictures are invented (made by `tools/preview`).
+
+## What's new in 1.3
+
+- **Releases are now a `.zip` of the app folder** (`PPSA77711.zip`), which ProsperoStore
+  can install. 1.3 also has the `.ffpfsc` image, for the last time, so that 1.2 and older
+  can update to it from inside the app.
+- **In-app updates now install from the `.zip`.** Updating replaces the old `.ffpfsc` image
+  with a folder, and keeps the previous version in `/data/stremio-update/`.
 
 ## What's new in 1.2
 
@@ -198,17 +209,17 @@ Fewer buffering stops:
 
 ## Install
 
-1. Download `PPSA77711.ffpfsc` from the [Releases](../../releases) page.
-2. Copy it to `/data/homebrew/` on the console (FTP, PS5 Upload, ...).
-3. ShadowMountPlus registers it: start **Stremio** from the **Games** section of
-   the home screen.
-4. In **Settings**, sign in to your Stremio account.
+1. Install **Stremio** from ProsperoStore, or download `PPSA77711.zip` from the
+   [Releases](../../releases) page, extract it, and copy the `PPSA77711` folder to
+   `/data/homebrew/` on the console (FTP, PS5 Upload, ...).
+2. ShadowMountPlus registers it (and restores `eboot.bin`'s execute permission):
+   start **Stremio** from the **Games** section of the home screen.
+3. In **Settings**, sign in to your Stremio account.
 
-From 1.1 you can update inside the app (**Settings, Check for updates**, or the message at
-start-up). To update by hand (also from 0.x or 1.0), close Stremio first, delete the old
-`PPSA77711.ffpfsc`, wait a few seconds, then copy the new one. (If the image is
-replaced while the app is running, the console keeps the old icon and
-backgrounds.)
+Keep only one copy: delete any old `PPSA77711.ffpfsc` before copying the folder.
+
+You can update inside the app (**Settings, Check for updates**, or the message at
+start-up). To update by hand, close Stremio first, then replace the folder.
 
 > [!NOTE]
 > Version 1.0 keeps the title ID `PPSA77711`, but it is a game-type title: it
@@ -258,7 +269,7 @@ libraries,
 [ps5-native-app-boilerplate](https://github.com/blackbearreloaded/ps5-native-app-boilerplate)
 for the PS5 tooling, and, through
 [ps5-homebrew-ui](https://github.com/blackbearreloaded/ps5-homebrew-ui)'s own
-script, the [ps5-opengl](https://github.com/blackbearreloaded/ps5-opengl) SDK,
+script, the [ps5-opengl](https://github.com/BlackBearRevived/ps5-opengl) SDK,
 a pinned release that is checked against its SHA-256), then writes:
 
 - `dist/PPSA77711.ffpfsc`: the app as one image file, for `/data/homebrew/`
@@ -337,7 +348,7 @@ developers; thank you to all of them:
   input, text and shapes, runtime shims; vendored in `third_party/hui`), and its
   sound mixer and the *Glass* interface sounds (from ProsperoEden, generated with
   ElevenLabs Sound Effects);
-  [ps5-opengl](https://github.com/blackbearreloaded/ps5-opengl), which makes
+  [ps5-opengl](https://github.com/BlackBearRevived/ps5-opengl), which makes
   OpenGL 4.6 run on the PS5, together with [Mesa](https://mesa3d.org/) and
   OpenGNM PSBC; and
   [ps5-native-app-boilerplate](https://github.com/blackbearreloaded/ps5-native-app-boilerplate),
