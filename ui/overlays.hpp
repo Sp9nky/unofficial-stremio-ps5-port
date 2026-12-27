@@ -70,6 +70,8 @@ struct ToastState
     bool error = false;
 };
 // `top`: at the top of the screen (over the loading screen, whose bottom holds the steps and Cancel) instead of the bottom.
-void draw_toast(hui::gfx::DrawList &list, const Env &env, const ToastState &state, float t, bool top = false);
+// `colours`: the title's own, over its page, its loading screen and its video; without them it is violet. An error is always red.
+void draw_toast(hui::gfx::DrawList &list, const Env &env, const ToastState &state, float t, bool top = false,
+                const Palette *colours = nullptr);
 
 } // namespace sx

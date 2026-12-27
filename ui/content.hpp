@@ -3,6 +3,9 @@
 
 #pragma once
 
+#include "stream_filter.hpp"
+#include "title_colour.hpp"
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -124,14 +127,21 @@ struct Stream
 struct DetailContent
 {
     Title title;
-    std::string directors;
-    std::string cast;
+    // The page's own pictures: the name as artwork (840 x 225, bottom centre) and the backdrop out of focus.
+    bool has_logo = false; // one is known, and may still be on its way
+    std::uint32_t logo = 0;
+    std::uint32_t blur = 0;
+    Palette palette;       // from the artwork; grey until it is here
     bool series = false;
     std::vector<std::string> seasons; // "Season 1", ...
     int season = 0;
     std::vector<Episode> episodes;
-    std::vector<Stream> streams;
+    std::vector<Stream> streams;      // the ones the two pickers leave
+    StreamFilter addon_filter;
+    StreamFilter quality_filter;
     std::string stream_heading; // "Streams", or the episode they are for
+    std::string stream_date;    // of that episode: "Nov 1, 2023"
+    std::string stream_synopsis;
     // What the lists say while they are empty: "Loading streams...", "No streams found".
     std::string episodes_status;
     std::string streams_status;
@@ -190,7 +200,8 @@ struct LaunchState
     std::string speed; // "8.4 MB/s"
     std::string done;  // "12%"
     std::string hash;  // the torrent's info hash
-    std::uint32_t backdrop = 0;
+    std::uint32_t blur = 0;   // the title's artwork out of focus, as behind its page
+    Palette palette;
     std::uint32_t poster = 0;
 };
 struct SearchContent

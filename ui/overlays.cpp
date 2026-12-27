@@ -83,24 +83,24 @@ std::string stats_line(const LaunchState &s)
     return out;
 }
 
-// A step of starting a stream: done (a violet check), in progress (a ring that
+// A step of starting a stream: done (a check), in progress (a ring that
 // turns) or still to come (an empty ring).
-void stage_mark(hui::gfx::DrawList &list, float cx, float cy, int state, float clock, float r = 17.0f)
+void stage_mark(hui::gfx::DrawList &list, float cx, float cy, int state, float clock, float r, Color colour)
 {
     if (state == 0)
     {
-        list.circle(cx, cy, r, theme::accent);
-        list.line(cx - r * 0.42f, cy + r * 0.04f, cx - r * 0.1f, cy + r * 0.38f, 3.2f, Color::rgb(0xffffff));
-        list.line(cx - r * 0.1f, cy + r * 0.38f, cx + r * 0.46f, cy - r * 0.32f, 3.2f, Color::rgb(0xffffff));
+        list.circle(cx, cy, r, colour);
+        list.line(cx - r * 0.42f, cy + r * 0.04f, cx - r * 0.1f, cy + r * 0.38f, 3.4f, Color::rgb(0x121214));
+        list.line(cx - r * 0.1f, cy + r * 0.38f, cx + r * 0.46f, cy - r * 0.32f, 3.4f, Color::rgb(0x121214));
     }
     else if (state == 1)
     {
-        list.ring(cx, cy, r - 1.0f, 4.0f, Color::rgb(0xffffff, 0.16f));
-        list.arc(cx, cy, r, 4.5f, clock * 5.0f, 1.8f, theme::accent_soft);
+        list.ring(cx, cy, r - 1.0f, 4.0f, Color::rgb(0xffffff, 0.30f));
+        list.arc(cx, cy, r, 4.5f, clock * 5.0f, 1.8f, colour);
     }
     else
     {
-        list.ring(cx, cy, r - 1.5f, 3.0f, Color::rgb(0xffffff, 0.22f));
+        list.ring(cx, cy, r - 1.5f, 3.0f, Color::rgb(0xffffff, 0.30f));
     }
 }
 
@@ -140,23 +140,24 @@ float title_lines(hui::gfx::DrawList &list, const Env &env, const std::string &t
 void launch_screen(hui::gfx::DrawList &list, const Env &env, const LaunchState &s, float clock)
 {
     const Rect full{0, 0, theme::kScreenW, theme::kScreenH};
-    list.rounded_rect(full, 0, theme::ground);
-    if (s.backdrop != 0)
-        list.image(s.backdrop, full, kFullUv, Color::rgb(0xffffff, 0.30f));
-    list.gradient_rect(full, 0, theme::ground.with_alpha(0.70f), theme::ground.with_alpha(0.95f));
+    // Behind it, exactly what is behind the title's page (Detail::draw): only the ring is new.
+    const Palette &p = s.palette;
+    list.rounded_rect(full, 0, p.deep);
+    if (s.blur != 0)
+        list.image(s.blur, full, kFullUv, Color::rgb(0xffffff, 0.38f));
 
     const float cx = theme::kScreenW * 0.5f, cy = 372.0f, radius = 150.0f;
-    list.glow({cx - radius, cy - radius, radius * 2, radius * 2}, radius, 46.0f, theme::accent.with_alpha(0.22f));
-    list.ring(cx, cy, radius, 10.0f, Color::rgb(0xffffff, 0.14f));
+    list.glow({cx - radius, cy - radius, radius * 2, radius * 2}, radius, 60.0f, p.row.with_alpha(0.42f));
+    list.ring(cx, cy, radius, 10.0f, Color::rgb(0xffffff, 0.22f));
     if (s.progress >= 0.0f)
-        list.arc(cx, cy, radius + 5.0f, 10.0f, 0.0f, kTwoPi * std::clamp(s.progress, 0.01f, 1.0f), theme::accent_soft);
+        list.arc(cx, cy, radius + 5.0f, 10.0f, 0.0f, kTwoPi * std::clamp(s.progress, 0.01f, 1.0f), p.ring);
     else
-        list.arc(cx, cy, radius + 5.0f, 10.0f, clock * 3.0f, 1.5f, theme::accent_soft);
+        list.arc(cx, cy, radius + 5.0f, 10.0f, clock * 3.0f, 1.5f, p.ring);
     const Rect art{cx - 122.0f, cy - 122.0f, 244.0f, 244.0f};
     if (s.poster != 0)
         list.image(s.poster, art, {0.0f, 0.12f, 1.0f, 0.6667f}, Color::rgb(0xffffff), 122.0f);
     else
-        list.circle(cx, cy, 122.0f, Color::rgb(0x2a2540));
+        list.circle(cx, cy, 122.0f, mix(p.deep, p.light, 0.12f));
 
     const float last = title_lines(list, env, s.title, cx, 622.0f, 600.0f, 56.0f, 64.0f, 1300.0f, Align::center, -1.0f);
     float y = last + 54.0f;
@@ -182,14 +183,14 @@ void launch_screen(hui::gfx::DrawList &list, const Env &env, const LaunchState &
     const float first = cx - spread * static_cast<float>(n - 1) * 0.5f;
     for (int i = 0; i + 1 < n; ++i)
         list.rounded_rect({first + static_cast<float>(i) * spread + 22.0f, line_y - 1.5f, spread - 44.0f, 3.0f}, 1.5f,
-                          i < s.stage ? theme::accent : Color::rgb(0xffffff, 0.14f));
+                          i < s.stage ? p.ring : Color::rgb(0xffffff, 0.24f));
     for (int i = 0; i < n; ++i)
     {
         const float px = first + static_cast<float>(i) * spread;
         const int state = stage_state(s, i);
-        stage_mark(list, px, line_y, state, clock, 16.0f);
+        stage_mark(list, px, line_y, state, clock, 16.0f, p.ring);
         text(list, state == 1 ? env.fonts.semibold : env.fonts.regular, s.stages[i], px, line_y + 52.0f, 22.0f,
-             state == 1 ? theme::ink : state == 0 ? theme::ink_2 : theme::ink_3, Align::center);
+             state == 1 ? theme::ink : theme::ink_2, Align::center);
     }
     draw_chip(list, env, hui::ui::Button::circle, "Cancel", cx - chip_width(env, "Cancel") * 0.5f, 1034.0f);
 }
@@ -587,19 +588,21 @@ void draw_sign_in_screen(hui::gfx::DrawList &list, const Env &env, const SignInS
 
 // ---------------------------------------------------------------------------
 
-void draw_toast(hui::gfx::DrawList &list, const Env &env, const ToastState &s, float t, bool top)
+void draw_toast(hui::gfx::DrawList &list, const Env &env, const ToastState &s, float t, bool top,
+                const Palette *colours)
 {
     const float text_w = env.fonts.semibold.measure(s.message, 27.0f);
     const float w = std::min(1500.0f, 150.0f + text_w);
     // It arrives from the edge it sits at.
     const Rect r{theme::kScreenW * 0.5f - w * 0.5f, top ? 64.0f - 22.0f * (1.0f - t) : 936.0f + 22.0f * (1.0f - t), w, 84.0f};
-    const Color edge = s.error ? Color::rgb(0xe5566a) : theme::accent;
+    const Color edge = s.error ? Color::rgb(0xe5566a) : colours ? colours->ring : theme::accent;
     list.push_opacity(t);
     list.shadow({r.x + 6, r.y + 18, r.w - 12, r.h - 8}, 42.0f, 36.0f, Color::rgb(0x000000, 0.5f));
     list.glow(r, 42.0f, 20.0f, edge.with_alpha(0.22f));
-    list.bordered_rect(r, 42.0f, Color::rgb(0x100d1d, 0.97f), 2.5f, edge);
+    list.bordered_rect(r, 42.0f, (colours ? colours->deep : Color::rgb(0x100d1d)).with_alpha(0.97f), 2.5f, edge);
     list.circle(r.x + 46.0f, r.cy(), 17.0f, edge);
-    text(list, env.fonts.semibold, s.error ? "!" : "i", r.x + 46.0f, r.cy() + 9.0f, 24.0f, Color::rgb(0xffffff), Align::center);
+    text(list, env.fonts.semibold, s.error ? "!" : "i", r.x + 46.0f, r.cy() + 9.0f, 24.0f,
+         colours && !s.error ? Color::rgb(0x121214) : Color::rgb(0xffffff), Align::center);
     text(list, env.fonts.semibold, env.fonts.semibold.font->fit(s.message, 27.0f, w - 130.0f), r.x + 84.0f, r.cy() + 10.0f,
          27.0f, theme::ink);
     list.pop_opacity();

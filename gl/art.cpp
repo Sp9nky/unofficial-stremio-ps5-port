@@ -41,6 +41,7 @@ constexpr int kBackdropMin = 1920, kBackdropMax = 2880;
 constexpr int kThumbW = 320;
 constexpr int kIconSize = 192;
 constexpr int kQrMin = 400;
+constexpr int kLogoW = 840, kLogoH = 225; // drawn 520 wide (ui/detail.cpp)
 constexpr int kWallW = 216; // the sign-in's wall draws its posters 216 x 324 (ui/overlays.cpp)
 
 // PNG and JPEG through stb_image; WebP (some addons serve posters as it) through libwebp.
@@ -265,6 +266,39 @@ void fit_square(const std::vector<unsigned char> &src, int w, int h, int size, s
                     static_cast<std::size_t>(fw) * 4);
 }
 
+// A title's logo without its empty borders, as large as it fits in kLogoW x kLogoH, at the bottom centre. False when there
+// is nothing to see, or it is so dark that it could not be read on the page (then the name is written instead).
+bool fit_logo(const std::vector<unsigned char> &src, int w, int h, std::vector<unsigned char> &out)
+{
+    int x0 = w, y0 = h, x1 = -1, y1 = -1;
+    double light = 0, bright = 0, solid = 0;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+        {
+            const unsigned char *p = &src[(static_cast<std::size_t>(y) * w + x) * 4];
+            if (p[3] < 24)
+                continue;
+            x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+            const double l = (p[0] * 299 + p[1] * 587 + p[2] * 114) / 1000.0;
+            light += p[3] * l;
+            bright += l > 95.0 ? p[3] : 0;
+            solid += p[3];
+        }
+    // (Dune's is mostly a black disc, and still reads well: a fifth of it is bright.)
+    if (x1 < x0 || (light / solid < 60.0 && bright / solid < 0.2))
+        return false;
+    const float sw = static_cast<float>(x1 - x0 + 1), sh = static_cast<float>(y1 - y0 + 1);
+    const float scale = std::min(static_cast<float>(kLogoW) / sw, static_cast<float>(kLogoH) / sh);
+    const int fw = std::clamp(static_cast<int>(sw * scale), 1, kLogoW), fh = std::clamp(static_cast<int>(sh * scale), 1, kLogoH);
+    std::vector<unsigned char> fitted(static_cast<std::size_t>(fw) * fh * 4);
+    resample(src.data(), w, h, static_cast<float>(x0), static_cast<float>(y0), sw, sh, fitted.data(), fw, fh);
+    out.assign(static_cast<std::size_t>(kLogoW) * kLogoH * 4, 0);
+    for (int y = 0; y < fh; ++y)
+        std::memcpy(&out[(static_cast<std::size_t>(y + kLogoH - fh) * kLogoW + static_cast<std::size_t>((kLogoW - fw) / 2)) * 4], &fitted[static_cast<std::size_t>(y) * fw * 4],
+                    static_cast<std::size_t>(fw) * 4);
+    return true;
+}
+
 void to_string_sink(void *context, void *data, int size)
 {
     static_cast<std::string *>(context)->append(static_cast<const char *>(data), static_cast<std::size_t>(size));
@@ -335,7 +369,8 @@ void use_bigger_copy(const std::string &url, std::vector<unsigned char> &src, in
 
 bool opaque_kind(ArtKind kind)
 {
-    return kind == ArtKind::poster || kind == ArtKind::backdrop || kind == ArtKind::thumb || kind == ArtKind::wall;
+    return kind == ArtKind::poster || kind == ArtKind::backdrop || kind == ArtKind::thumb || kind == ArtKind::wall ||
+           kind == ArtKind::blur;
 }
 
 const char *suffix(ArtKind kind)
@@ -354,6 +389,12 @@ const char *suffix(ArtKind kind)
         return "q";
     case ArtKind::wall:
         return "w";
+    case ArtKind::logo:
+        return "l2"; // (l: the first ones, at the left)
+    case ArtKind::blur:
+        return "s";
+    case ArtKind::swatch:
+        return "c";
     }
     return "x";
 }
@@ -493,6 +534,20 @@ bool TexCache::cached(const std::string &url0, ArtKind kind) const
     return (it != entries_.end() && it->second.id != 0) || file_exists(key);
 }
 
+const TexCache::Pixels *TexCache::pixels(const std::string &url, ArtKind kind) const
+{
+    const auto it = entries_.find(key_for(better_url(url, kind), kind));
+    return it == entries_.end() || it->second.kept.rgba.empty() ? nullptr : &it->second.kept;
+}
+
+bool TexCache::settled(const std::string &url, ArtKind kind) const
+{
+    if (!starts_with(url, "http://") && !starts_with(url, "https://"))
+        return true; // get() does not fetch it
+    const auto it = entries_.find(key_for(better_url(url, kind), kind));
+    return it != entries_.end() && (it->second.id != 0 || it->second.failed);
+}
+
 std::uint32_t TexCache::peek(const std::string &url, ArtKind kind) const
 {
     const auto it = entries_.find(key_for(better_url(url, kind), kind));
@@ -549,6 +604,8 @@ bool TexCache::pump(int max_uploads)
         e.bytes = r.pixels.size();
         e.used = clock_;
         bytes_ += e.bytes;
+        if (r.keep)
+            e.kept = {r.w, r.h, std::move(r.pixels)};
     }
     return !batch.empty();
 }
@@ -685,6 +742,7 @@ void TexCache::worker()
 
 TexCache::Made TexCache::make(const Job &job, Ready *out, HttpSession &http, bool *unreachable)
 {
+    out->keep = job.kind == ArtKind::logo || job.kind == ArtKind::swatch;
     if (!job.upload && file_exists(job.key))
         return Made::ok; // warm, and already on disk
     std::string data;
@@ -693,12 +751,12 @@ TexCache::Made TexCache::make(const Job &job, Ready *out, HttpSession &http, boo
 
     std::vector<unsigned char> src;
     int w = 0, h = 0;
-    if (job.kind == ArtKind::wall)
+    if (job.kind == ArtKind::wall || job.kind == ArtKind::blur || job.kind == ArtKind::swatch)
     {
-        // From the card's poster: the one on disk, or fetched and cut now (and kept, so the card does not fetch it).
+        // From the card's poster or the backdrop: the one on disk, or fetched and cut now (and kept, so it is not fetched again).
         Job card = job;
-        card.kind = ArtKind::poster;
-        card.key = key_for(job.url, ArtKind::poster);
+        card.kind = job.kind == ArtKind::wall ? ArtKind::poster : ArtKind::backdrop;
+        card.key = key_for(job.url, card.kind);
         card.upload = true;
         Ready poster;
         const Made made = make(card, &poster, http, unreachable);
@@ -741,6 +799,26 @@ TexCache::Made TexCache::make(const Job &job, Ready *out, HttpSession &http, boo
         fit_square(src, w, h, kIconSize, px);
         ow = oh = kIconSize;
         break;
+    case ArtKind::logo:
+        if (!fit_logo(src, w, h, px))
+            return Made::failed;
+        ow = kLogoW;
+        oh = kLogoH;
+        break;
+    case ArtKind::swatch:
+        cover(src, w, h, 16, 9, 64, px, ow, oh, 64);
+        break;
+    case ArtKind::blur:
+    {
+        // Made tiny, softened, and brought back up smoothly.
+        std::vector<unsigned char> tiny;
+        int tw = 0, th = 0;
+        cover(src, w, h, 16, 9, 32, tiny, tw, th);
+        for (int i = 0; i < 2; ++i)
+            sharpen(tiny, tw, th, -1.0f); // -1: only the blur is left
+        cover(tiny, tw, th, 16, 9, 480, px, ow, oh, 480);
+        break;
+    }
     case ArtKind::qr:
     {
         const int step = std::max(1, (kQrMin + w - 1) / w);

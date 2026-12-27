@@ -366,7 +366,7 @@ void Session::start_remembered_stream()
         const auto p = progress_.find(d_item_.id);
         d_video_id_ = series || p == progress_.end() || p->second.stream_video_id.empty() ? resume_video_
                                                                                           : p->second.stream_video_id;
-        play_stream(s, false);
+        play_stream(s);
         return;
     }
     // Nothing usable remembered after all: leave the launch screen, the page shows the streams.
@@ -393,14 +393,16 @@ void Session::detail_fill_title()
     t.genres = join(d_meta_loaded_ ? m.genres : d_item_.genres, ", ");
     t.imdb = d_meta_loaded_ ? m.imdb_rating : d_item_.imdb_rating;
     t.synopsis = d_meta_loaded_ ? m.description : d_item_.description;
-    if (d_meta_loaded_)
-    {
-        std::vector<std::string> cast = m.cast;
-        if (cast.size() > 6)
-            cast.resize(6);
-        detail.cast = join(cast, ", ");
-        detail.directors = join(m.directors, ", ");
-    }
+    detail.has_logo = !(d_meta_loaded_ && !m.logo.empty() ? m.logo : d_item_.logo).empty();
+    // The episode whose streams are shown.
+    detail.stream_date.clear();
+    detail.stream_synopsis.clear();
+    for (const ::Video &v : m.videos)
+        if (v.id == d_video_id_)
+        {
+            detail.stream_date = date_label(v.released);
+            detail.stream_synopsis = v.overview;
+        }
 }
 
 void Session::detail_apply_meta()
@@ -562,7 +564,10 @@ void Session::detail_load_streams(const std::string &video_id, const std::string
     d_streams_.clear();
     detail.streams.clear();
     detail.stream_heading = heading;
+    detail_fill_title();
     d_answered_ = 0;
+    d_sources_.clear();
+    detail.addon_filter = detail.quality_filter = StreamFilter();
 
     std::string type = d_meta_loaded_ ? d_meta_.type : d_item_.type;
     if (type.empty())
@@ -570,7 +575,11 @@ void Session::detail_load_streams(const std::string &video_id, const std::string
     std::vector<std::pair<std::string, std::string>> sources; // addon name, url
     for (const auto &a : addons_)
         if (a->supports("stream", type, video_id))
+        {
             sources.push_back({a->name, a->resource_url("stream", type, video_id)});
+            d_sources_.push_back(a->name);
+        }
+    d_waiting_ = d_sources_;
     d_pending_ = static_cast<int>(sources.size());
     if (sources.empty())
     {
@@ -606,6 +615,8 @@ void Session::detail_load_streams(const std::string &video_id, const std::string
                 if (gen != d_gen_)
                     return;
                 ++d_answered_;
+                if (const auto at = std::find(d_waiting_.begin(), d_waiting_.end(), name); at != d_waiting_.end())
+                    d_waiting_.erase(at);
                 if (!r.error.empty())
                     dlog("streams from %s: %s", name.c_str(), r.error.c_str());
                 for (auto &st : r.streams)
@@ -634,38 +645,58 @@ void Session::detail_refresh_streams()
             return ra < rb;
         return seeds_of(d_found_[a].description) > seeds_of(d_found_[b].description);
     });
-    d_streams_.clear();
-    detail.streams.clear();
+    std::vector<::Stream> sorted;
     for (std::size_t i : order)
-    {
-        d_streams_.push_back(d_found_[i]);
-        detail.streams.push_back(view_of(d_found_[i]));
-    }
+        sorted.push_back(d_found_[i]);
     // The next episode: a stream like the last one once the streams are in
     // (same binge group, else the same addon, else the first).
     if (autoplay_pending_)
     {
         int pick = -1;
-        for (std::size_t i = 0; i < d_streams_.size() && pick < 0; ++i)
-            if (!autoplay_binge_.empty() && d_streams_[i].binge_group == autoplay_binge_)
+        for (std::size_t i = 0; i < sorted.size() && pick < 0; ++i)
+            if (!autoplay_binge_.empty() && sorted[i].binge_group == autoplay_binge_)
                 pick = static_cast<int>(i);
         const bool all = d_answered_ >= d_pending_;
         if (pick < 0 && all)
-            for (std::size_t i = 0; i < d_streams_.size() && pick < 0; ++i)
-                if (d_streams_[i].addon == autoplay_addon_)
+            for (std::size_t i = 0; i < sorted.size() && pick < 0; ++i)
+                if (sorted[i].addon == autoplay_addon_)
                     pick = static_cast<int>(i);
-        if (pick < 0 && all && !d_streams_.empty())
+        if (pick < 0 && all && !sorted.empty())
             pick = 0;
         if (pick >= 0)
         {
             autoplay_pending_ = false;
-            play_stream(d_streams_[static_cast<std::size_t>(pick)], false);
+            play_stream(sorted[static_cast<std::size_t>(pick)]);
         }
         else if (all)
         {
             autoplay_pending_ = false;
         }
     }
+    // What the pickers leave: the addon first, then the resolutions that addon has.
+    const auto has = [](const std::vector<std::string> &v, const std::string &s) { return std::find(v.begin(), v.end(), s) != v.end(); };
+    std::vector<std::string> names;
+    for (const ::Stream &st : sorted)
+        names.push_back(st.addon);
+    const std::vector<bool> by_addon = apply_filter(names, d_sources_, d_addon_, has(d_waiting_, d_addon_), &detail.addon_filter);
+    std::vector<::Stream> kept;
+    names.clear();
+    for (std::size_t i = 0; i < sorted.size(); ++i)
+        if (by_addon[i])
+        {
+            kept.push_back(sorted[i]);
+            names.push_back(resolution_of(sorted[i]));
+        }
+    const bool more = detail.addon_filter.active > 0 ? has(d_waiting_, d_addon_) : !d_waiting_.empty();
+    const std::vector<bool> by_quality = apply_filter(names, {}, d_quality_, more, &detail.quality_filter);
+    d_streams_.clear();
+    detail.streams.clear();
+    for (std::size_t i = 0; i < kept.size(); ++i)
+        if (by_quality[i])
+        {
+            d_streams_.push_back(kept[i]);
+            detail.streams.push_back(view_of(kept[i]));
+        }
     if (d_answered_ < d_pending_)
         detail.streams_status = "Loading streams... (" + std::to_string(d_answered_) + " of " + std::to_string(d_pending_) +
                                 " addons answered)";
@@ -674,6 +705,15 @@ void Session::detail_refresh_streams()
     else
         detail.streams_status.clear();
     changed_ |= kDetail;
+}
+
+void Session::detail_filter(int picker, int option)
+{
+    const auto &options = picker == 0 ? detail.addon_filter.options : detail.quality_filter.options;
+    if (option < 0 || option >= static_cast<int>(options.size()))
+        return;
+    (picker == 0 ? d_addon_ : d_quality_) = option == 0 ? std::string() : options[static_cast<std::size_t>(option)].first;
+    detail_refresh_streams();
 }
 
 } // namespace sx

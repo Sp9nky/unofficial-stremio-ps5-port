@@ -415,6 +415,18 @@ int main(int argc, char **argv)
             press(page, Direction::down);
             press(page, Direction::down);
             shoot(page, "detail-2-movie-streams-moved");
+            for (int i = 0; i < 4; ++i)
+                press(page, Direction::up, 25);
+            settle(page, 40);
+            shoot(page, "detail-5-picker");
+            tap(page, hui::Action::confirm);
+            press(page, Direction::down, 40);
+            shoot(page, "detail-6-picker-addons");
+            tap(page, hui::Action::back);
+            press(page, Direction::right, 40);
+            tap(page, hui::Action::confirm);
+            press(page, Direction::down, 40);
+            shoot(page, "detail-7-picker-quality");
         }
         {
             sx::Detail page(env);
@@ -751,7 +763,7 @@ int main(int argc, char **argv)
             sx::draw_launch(list, env, state, 1.2f, 1.0f);
             sx::ToastState toast;
             toast.message = "Subtitles: English \xC2\xB7 English [CC] \xC2\xB7 SRT (in file)";
-            sx::draw_toast(list, env, toast, 1.0f, true);
+            sx::draw_toast(list, env, toast, 1.0f, true, &state.palette);
             rig.shot("launch-3-subtitles-message", backdrop_spec, list);
         }
     }    if (wants("scripts"))
@@ -827,6 +839,12 @@ int main(int argc, char **argv)
             shoot(page, "worst-detail-1-episodes");
             tap(page, hui::Action::confirm, 70);
             shoot(page, "worst-detail-2-streams");
+            press(page, Direction::up, 40);
+            tap(page, hui::Action::confirm);
+            for (int i = 0; i < 11; ++i)
+                press(page, Direction::down, 15);
+            settle(page, 40);
+            shoot(page, "worst-detail-3-many-addons");
         }
         {
             sx::PlayerUi ui(env);
@@ -1259,7 +1277,7 @@ int main(int argc, char **argv)
         std::fprintf(stderr, "playing #%d: %s | %s | %s\n", pick, session.detail.streams[static_cast<std::size_t>(pick)].name.c_str(),
                      session.detail.streams[static_cast<std::size_t>(pick)].detail.c_str(),
                      session.detail.streams[static_cast<std::size_t>(pick)].size.c_str());
-        session.detail_play(pick, false);
+        session.detail_play(pick);
         for (int i = 0; i < 90 * 60 && !(session.watching && !session.launch_open); ++i)
         {
             frame(idle_input());

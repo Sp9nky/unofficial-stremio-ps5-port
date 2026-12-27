@@ -142,7 +142,7 @@ bool load_worst(hui::gfx::Renderer &renderer, const std::string &art_dir, WorstC
     };
     out->settings.rows = {
         row(Kind::value, "Streaming server", "https://my-streaming-server.example-hosting-provider.com:11470/stremio/api/v2", false,
-            "A Stremio streaming server is optional: streams play on this console without one. Set one only if you want the server to transcode video, to share a torrent between your devices or to keep a cache that outlives this console's storage. The address needs to be reachable from your network, include the port, and start with http:// or https://. If it stops answering, the app falls back to playing on this console by itself and tells you so, so a server that is switched off never stops you from watching anything at all."),
+            "A Stremio streaming server is optional: streams play on this console without one. Set one only if you want it to download your torrents, to share a torrent between your devices or to keep a cache that outlives this console's storage. The address needs to be reachable from your network, include the port, and start with http:// or https://. If it stops answering, the app falls back to playing on this console by itself and tells you so, so a server that is switched off never stops you from watching anything at all."),
         row(Kind::toggle, "Automatically play the next episode when the current one ends", "", true,
             "When an episode ends, start the next one."),
         row(Kind::value, "Subtitle language", "Ελληνικά", false, "Language."),
@@ -152,8 +152,6 @@ bool load_worst(hui::gfx::Renderer &renderer, const std::string &art_dir, WorstC
     // Detail: a series with everything long.
     out->detail = DetailContent{};
     out->detail.title = series;
-    out->detail.directors = "Yasuhiro Irie, Hiromu Arakawa, Makoto Uezu, Shinichi Fukumoto, Masahiro Okuyama";
-    out->detail.cast = "Romi Park, Rie Kugimiya, Shinichiro Miki, Fumiko Orikasa, Kenji Utsumi, Yuichi Nakamura, Rina Sato, Sayaka Ohara, Kazuya Nakai, Hidekatsu Shibata";
     out->detail.series = true;
     for (int s = 1; s <= 20; ++s)
         out->detail.seasons.push_back("Season " + std::to_string(s));
@@ -193,6 +191,12 @@ bool load_worst(hui::gfx::Renderer &renderer, const std::string &art_dir, WorstC
         stream("SD", "مكتبة الأفلام", "الأب.الروحي.mkv", "", "700 MB", ""),
     };
 
+    out->detail.addon_filter.options = {{"All", 12402}, {"The Ultimate All-In-One Streaming Aggregator with Subtitles", 9999}};
+    for (int i = 0; i < 14; ++i)
+        out->detail.addon_filter.options.push_back({"Addon number " + std::to_string(i + 1), i});
+    out->detail.addon_filter.active = 1;
+    out->detail.quality_filter = {{{"All", 9999}, {"Other", 9999}}, 1};
+
     // Player: long names, three lines of subtitles in two scripts.
     out->player.title = series.name;
     out->player.subtitle = "S19 E104  \xC2\xB7  The Day the Sky Fell Down Over the Eastern City and Nobody Could Explain Why";
@@ -221,7 +225,7 @@ bool load_worst(hui::gfx::Renderer &renderer, const std::string &art_dir, WorstC
     out->launch.speed = "112.8 MB/s";
     out->launch.done = "99%";
     out->launch.hash = "3f9a6c1be07d4a52c8d1e9b0a47f3d6215c8e2ab";
-    out->launch.backdrop = art.backdrop[5];
+    out->launch.blur = art.backdrop[5];
     out->launch.poster = art.poster[5];
     return true;
 }

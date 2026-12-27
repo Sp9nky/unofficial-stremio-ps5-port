@@ -34,6 +34,9 @@ enum class ArtKind
     qr,       // scaled by whole steps to at least 400 px, never smoothed
     wall,     // 2:3, 216x324: the posters drifting behind the sign-in, made at the size they are drawn (moving, a
               // picture the GPU makes smaller shimmers); cut from the card's poster
+    logo,     // a title's name as its own artwork: without its empty borders, bottom centre in 840x225, on transparency
+    blur,     // the backdrop, out of focus: what is behind a title's page
+    swatch,   // the backdrop at 64x36: what its colour is picked from (title_colour.hpp)
 };
 
 // The address a picture is fetched from: a host's sharper copy of the same picture where it has one (metahub's 500 x 750
@@ -59,6 +62,16 @@ class TexCache
     // that will probably be wanted soon (the wallpapers around the cursor, the posters of the start screen). They
     // wait behind everything get() asked for. When get() asks for it later, it is a quick read from disk.
     void warm(const std::string &url, ArtKind kind);
+    // The picture itself, kept for the small ones a colour is picked from (logo, swatch): null until it is here.
+    struct Pixels
+    {
+        int w = 0;
+        int h = 0;
+        std::vector<unsigned char> rgba;
+    };
+    const Pixels *pixels(const std::string &url, ArtKind kind) const;
+    // Nothing more is coming for it: it is here, or it could not be had.
+    bool settled(const std::string &url, ArtKind kind) const;
     // The texture if it is already on the GPU, without asking for it.
     std::uint32_t peek(const std::string &url, ArtKind kind) const;
     // Whether the picture is already here: on the GPU, or made and kept on disk (what warm() fetches).
@@ -84,6 +97,7 @@ class TexCache
         std::uint64_t used = 0;
         bool pending = false;
         bool failed = false;
+        Pixels kept;
     };
     struct Job
     {
@@ -108,6 +122,7 @@ class TexCache
         int w = 0;
         int h = 0;
         std::vector<unsigned char> pixels; // empty when it failed
+        bool keep = false;                 // pixels() is asked for it
     };
 
     std::string key_for(const std::string &url, ArtKind kind) const;

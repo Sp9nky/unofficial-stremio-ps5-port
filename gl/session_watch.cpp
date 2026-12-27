@@ -28,19 +28,6 @@ namespace
 constexpr double kInfoSeconds = 5.0;
 constexpr double kSaveEvery = 30.0;
 
-std::string random_id()
-{
-    static const char *hex = "0123456789abcdef";
-    std::string s;
-    std::uint64_t x = static_cast<std::uint64_t>(now_epoch_ms()) * 6364136223846793005ULL + static_cast<std::uint64_t>(std::rand());
-    for (int i = 0; i < 16; ++i)
-    {
-        s += hex[x & 15];
-        x = x * 6364136223846793005ULL + 1442695040888963407ULL;
-    }
-    return s;
-}
-
 // A cue's markup (<em>, <strong>, <br/>, entities) as the plain lines the player draws.
 std::string plain_cue(const std::string &rml)
 {
@@ -102,6 +89,11 @@ std::string Session::server() const
     return s;
 }
 
+bool Session::uses_server() const
+{
+    return !prefs_.builtin_torrents && !server().empty();
+}
+
 std::vector<std::string> Session::pref_langs(const std::string &list) const
 {
     std::vector<std::string> out;
@@ -118,15 +110,15 @@ std::vector<std::string> Session::pref_langs(const std::string &list) const
 // ---------------------------------------------------------------------------
 // Starting a stream
 
-void Session::detail_play(int index, bool with_server)
+void Session::detail_play(int index)
 {
     if (index < 0 || index >= static_cast<int>(d_streams_.size()))
         return;
     autoplay_pending_ = false;
-    play_stream(d_streams_[static_cast<std::size_t>(index)], with_server);
+    play_stream(d_streams_[static_cast<std::size_t>(index)]);
 }
 
-void Session::play_stream(const ::Stream &st, bool transcode)
+void Session::play_stream(const ::Stream &st)
 {
     const bool was_resuming = resuming_;
     const auto refuse = [&](const char *message) {
@@ -158,19 +150,8 @@ void Session::play_stream(const ::Stream &st, bool transcode)
         return;
     }
     const bool torrent = !debrid_play && st.url.empty() && !st.info_hash.empty();
-    // Torrents play with the app's own engine, unless Settings says to use the
-    // server; transcoding is always the server's.
-    const bool builtin = torrent && !transcode && (prefs_.builtin_torrents || srv.empty());
-    if (torrent && !builtin && srv.empty())
-    {
-        refuse("Torrent streams need your Stremio streaming server: set it in Settings.");
-        return;
-    }
-    if (transcode && srv.empty())
-    {
-        refuse("Transcoding needs your Stremio streaming server: set it in Settings.");
-        return;
-    }
+    // Settings decides: torrents play through the streaming server when it is on, else with the app's own engine.
+    const bool builtin = torrent && !uses_server();
     if (watching && !resuming_)
         return;
     resuming_ = false;
@@ -185,6 +166,8 @@ void Session::play_stream(const ::Stream &st, bool transcode)
             w_item_.poster = d_meta_.poster;
         if (!d_meta_.background.empty())
             w_item_.background = d_meta_.background;
+        if (!d_meta_.logo.empty())
+            w_item_.logo = d_meta_.logo;
     }
     w_video_id_ = d_video_id_;
     w_stream_ = st;
@@ -280,7 +263,7 @@ void Session::play_stream(const ::Stream &st, bool transcode)
     launch_cancel_ = cancel;
     const ::Stream s = st;
     bg<Res>(
-        [s, srv, torrent, builtin, transcode, season, episode, cancel, debrid_play, debrid_keys, debrid_service]() {
+        [s, srv, torrent, builtin, season, episode, cancel, debrid_play, debrid_keys, debrid_service]() {
             Res r;
             std::string media = s.url;
             if (!s.url.empty())
@@ -417,16 +400,7 @@ void Session::play_stream(const ::Stream &st, bool transcode)
                 r.file_idx = idx;
                 r.headers.clear();
             }
-            if (transcode)
-            {
-                r.url = srv + "/hlsv2/" + random_id() + "/master.m3u8?mediaURL=" + url_encode(media) +
-                        "&videoCodecs=h264&audioCodecs=aac&audioCodecs=mp3&maxAudioChannels=2";
-                r.headers.clear();
-            }
-            else
-            {
-                r.url = media;
-            }
+            r.url = media;
             return r;
         },
         [this, gen, start, title, subtitle, srv, s, builtin](Res &r) {
@@ -443,20 +417,16 @@ void Session::play_stream(const ::Stream &st, bool transcode)
                 t_stats_url_ = r.url;
             else if (r.file_idx >= 0)
                 t_stats_url_ = srv + "/" + s.info_hash + "/" + std::to_string(r.file_idx) + "/stats.json";
-            // Several connections and the long read-ahead for big files: direct links
-            // and the streaming server's torrent streams. Not for transcoding, which is
-            // a playlist of pieces.
-            const bool par = r.url.find("/hlsv2/") == std::string::npos;
-            watch_start(r.url, r.headers, start, title, subtitle, par);
+            watch_start(r.url, r.headers, start, title, subtitle);
         });
 }
 
 void Session::watch_start(const std::string &url, const std::vector<std::string> &headers, double start,
-                          const std::string &title, const std::string &subtitle, bool direct)
+                          const std::string &title, const std::string &subtitle)
 {
     Player::Options o;
     o.url = url;
-    o.parallel = direct;
+    o.parallel = true; // several connections and the long read-ahead
     o.headers = headers;
     o.start = start;
     o.audio_langs = pref_langs(prefs_.audio_langs);
@@ -693,6 +663,8 @@ void Session::watch_update()
             launch.stage = 3;
             launch_open = false;
             w_started_ = true;
+            if (!toast.error)
+                toast_open = false; // what the loading screen said is not for the film
         }
     }
     if (launch_open)
@@ -799,8 +771,7 @@ void Session::watch_update()
     if (player_.too_heavy() && !w_heavy_warned_)
     {
         w_heavy_warned_ = true;
-        say("This video is too heavy to decode smoothly. Pick a 1080p stream, or press Square on a stream to transcode it "
-            "on the server.",
+        say("This video is too heavy to decode smoothly. Pick a 1080p stream.",
             10.0);
     }
 }
@@ -942,6 +913,8 @@ void Session::set_hdr_scanout(bool on)
 
 void Session::watch_stop(bool ended)
 {
+    if (watching)
+        toast_open = false; // a message about the video does not follow to the page behind it
     resume_play_ = false;
     resuming_ = false;
     if (w_started_ && !ended)
@@ -1446,14 +1419,12 @@ void Session::watch_select_sub(int index)
     if (index < 0 || index >= static_cast<int>(w_subs_.size()))
     {
         w_sub_active_ = -1;
-        if (!playing.menu) // the menu shows it
-            say("Subtitles off");
         w_menu_dirty_ = true;
         return;
     }
     w_sub_active_ = index;
     WatchSub &ws = w_subs_[static_cast<std::size_t>(index)];
-    if (!playing.menu)
+    if (launch_open) // chosen by the app while the stream starts; in the player the menu shows it
         say("Subtitles: " + ws.label);
     if (ws.embedded < 0 && ws.cues.empty() && !ws.loading)
     {

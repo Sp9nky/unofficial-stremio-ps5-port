@@ -108,6 +108,7 @@ class Shell
     std::vector<WallTile> wall_; // the sign-in screen's posters, each fading in where it arrives
     // The pop-ups fade in and out.
     hui::tween::Spring dropdown_t_, sign_in_t_, toast_t_, update_t_;
+    bool toast_watching_ = false; // a video was up in the last frame
     // The cursor ring of each dialog glides between rows, and the update bar follows its value.
     hui::tween::Spring dd_pos_, up_pos_, up_prog_, ed_pos_;
 };

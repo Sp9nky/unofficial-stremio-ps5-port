@@ -4,6 +4,9 @@
 [![Join us on Discord](https://img.shields.io/badge/Discord-Join_us-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/fJzFmvFqVf)
 
 > [!IMPORTANT]
+> **Version 1.5 has a new page for films and series,** with pickers for the add-on and the
+> quality. See [What's new in 1.5](#whats-new-in-15).
+>
 > **Version 1.4 gives back the 19 GB of storage older versions reserved.** See
 > [What's new in 1.4](#whats-new-in-14).
 >
@@ -54,7 +57,7 @@ watch it, all with the DualSense.
   </tr>
   <tr>
     <td width="50%"><a href="docs/screenshots/episodes.jpg"><img src="docs/screenshots/episodes.jpg" alt="Episodes"></a><br><sub><b>Episodes</b>: seasons, what you have watched, where you stopped</sub></td>
-    <td width="50%"><a href="docs/screenshots/streams.jpg"><img src="docs/screenshots/streams.jpg" alt="Streams"></a><br><sub><b>Streams</b>: grouped by resolution, with size and seeds</sub></td>
+    <td width="50%"><a href="docs/screenshots/streams.jpg"><img src="docs/screenshots/streams.jpg" alt="Streams"></a><br><sub><b>Streams</b>: pick the add-on and the quality; the colours come from the artwork</sub></td>
   </tr>
   <tr>
     <td width="50%"><a href="docs/screenshots/player.jpg"><img src="docs/screenshots/player.jpg" alt="The player"></a><br><sub><b>Player</b>: subtitles, audio tracks, seeking</sub></td>
@@ -63,6 +66,21 @@ watch it, all with the DualSense.
 </table>
 
 The titles and artwork in these pictures are invented (made by `tools/preview`).
+
+## What's new in 1.5
+
+- **Choose the add-on and the quality** right above the streams. □ opens the add-ons, △ the
+  quality. The lists are made from your own add-ons and what they found, with the number of
+  streams each has, and your choice is kept for the next title.
+- **The page of a film or series is redesigned:** the title's own logo, its picture, and for an
+  episode that episode's own description.
+- **Colours from the artwork.** The page and the loading screen take their colour from the
+  wallpaper and the logo of what you are watching.
+- **The loading screen** keeps the blurred wallpaper of the page before it.
+- **The streaming server is decided in Settings only.** "Play with server" (□) is gone: once a
+  server is set, torrents play through it, and "Play torrents with" switches back to the
+  console. The app no longer asks a server to convert videos.
+- **Fixed:** the subtitles message stayed on screen after leaving the loading screen.
 
 ## What's new in 1.4
 
@@ -218,8 +236,8 @@ Fewer buffering stops:
 - **Board, Discover, Library, Addons, Settings** pages in Stremio's colours,
   with poster art, wallpapers and smooth scrolling.
 - **Search** with the PS5's on-screen keyboard.
-- **Title pages** with seasons and episodes; streams grouped by resolution
-  (4K, 1080p, 720p, ...) before you pick one.
+- **Title pages** in the colours of the artwork, with seasons and episodes, and pickers
+  for the add-on and the quality (4K, 1080p, 720p, ...) of the streams.
 - **Player** (FFmpeg, hardware decoding) with subtitles (from addons), audio
   track selection, seeking, and resume (Continue Watching).
 - **Torrent statistics** (peers, speed, progress) while a torrent starts.
@@ -274,7 +292,7 @@ your sign-in should carry over; if it doesn't, sign in again.
 | | L1 / R1 | previous / next season |
 | | △ | mark the episode watched / not watched |
 | Title page, streams | ✕ | play |
-| | □ | play with the streaming server |
+| | □ / △ | choose the add-on / the quality |
 | Player | Left stick left / right | move through the film: a flick is 10 s, hold to go faster, let go to jump there |
 | | L1 / R1 | back / forward 1 min |
 | | △ / □ | audio menu / subtitle menu |
@@ -367,8 +385,8 @@ tools/        preview/ (renders the screens on a PC), make_icons.sh (icons from
   Picture-based subtitles (PGS, VobSub) aren't supported.
 - Some wallpapers are only available in 1280x720 at the image service Stremio
   uses; they are enlarged and sharpened, but cannot look as sharp as full HD ones.
-- A Stremio streaming server is optional: set one in Settings only if you
-  want server transcoding or prefer it for torrents.
+- A Stremio streaming server is optional: set one in Settings if you prefer it
+  for torrents. Once it is set, torrents play through it.
 
 ## Credits and licenses
 

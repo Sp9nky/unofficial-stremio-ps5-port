@@ -332,13 +332,11 @@ void Shell::route_detail(const hui::InputFrame &input, float dt)
     const bool streams = detail_.mode() == Detail::Mode::streams;
     const bool series = s_.detail.series;
     // Back leaves the page, except from a series' streams, where it goes back to the episodes.
-    const bool leave = input.is_pressed(Action::back) && !(series && streams);
+    const bool leave = input.is_pressed(Action::back) && !(series && streams) && !detail_.menu_open();
     if (streams)
     {
-        if (input.is_pressed(Action::confirm))
-            s_.detail_play(detail_.stream_index(), false);
-        else if (input.is_pressed(Action::west))
-            s_.detail_play(detail_.stream_index(), true);
+        if (input.is_pressed(Action::confirm) && detail_.picker() < 0)
+            s_.detail_play(detail_.stream_index());
     }
     else
     {
@@ -352,6 +350,9 @@ void Shell::route_detail(const hui::InputFrame &input, float dt)
             s_.detail_pick_episode(detail_.episode_index());
     }
     detail_.update(input, dt);
+    int picker = 0, option = 0;
+    if (detail_.take_choice(&picker, &option))
+        s_.detail_filter(picker, option);
     if (leave)
         leave_title();
 }
@@ -515,6 +516,8 @@ unsigned Shell::focus_signature()
     mix(search_board_.rail_focused());
     mix(search_board_.rail_cursor());
     mix(detail_.stream_index());
+    mix(detail_.picker());
+    mix(detail_.menu_row());
     mix(detail_.episode_index());
     mix(s_.dropdown_open ? s_.dropdown.selected : -1);
     mix(s_.update_open ? s_.update_dialog.selected : -1);
@@ -714,6 +717,10 @@ void Shell::update(const hui::InputFrame &input, float dt)
     if (!s_.update_open || s_.update_dialog.phase != UpdateState::Phase::downloading)
         up_prog_.snap(s_.update_dialog.progress);
     up_prog_.update(dt, 8.0f); // a download arrives in steps; the bar does not
+    // Into or out of a video, an old message does not fade out over the new screen (it would jump to its place there).
+    if (toast_watching_ != s_.watching && !s_.toast_open)
+        toast_t_.snap(0.0f);
+    toast_watching_ = s_.watching;
     fade(toast_t_, s_.toast_open, 18.0f, 30.0f);
 }
 
@@ -823,7 +830,10 @@ void Shell::draw(hui::gfx::DrawList &list, hui::gfx::BackdropSpec &backdrop) con
     if (sign_in_t_.value > 0.01f)
         draw_sign_in(list, env_, s_.sign_in, clock_, sign_in_t_.value);
     if (toast_t_.value > 0.01f)
-        draw_toast(list, env_, s_.toast, toast_t_.value, s_.watching); // over a video the buttons are at the bottom
+    {
+        const Palette *colours = s_.watching ? &s_.launch.palette : screen_ == Screen::detail ? &s_.detail.palette : nullptr;
+        draw_toast(list, env_, s_.toast, toast_t_.value, s_.watching, colours); // over a video the buttons are at the bottom
+    }
     if (boot_out_ < kBootOut)
         draw_boot(list, env_, boot_t_, boot_out_ < 0.0f ? 0.0f : boot_out_ / kBootOut);
 }

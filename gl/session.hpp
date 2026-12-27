@@ -179,7 +179,8 @@ class Session
     void detail_pick_episode(int index);
     void detail_change_season(int delta);
     void detail_toggle_watched(int index);
-    void detail_play(int index, bool with_server);
+    void detail_play(int index);
+    void detail_filter(int picker, int option); // 0 the addon, 1 the resolution; option 0 is all of them
     void cancel_autoplay()
     {
         autoplay_pending_ = false;
@@ -349,6 +350,7 @@ class Session
     void detail_load_streams(const std::string &video_id, const std::string &heading);
     void detail_refresh_streams();
     void detail_fill_title();
+    Palette palette_for(const std::string &background, const std::string &logo);
     bool watched(const std::string &video_id) const;
     // artwork
     void refresh_art(const Cursor &cursor);
@@ -367,9 +369,9 @@ class Session
         std::vector<Cue> cues;  // once loaded
         bool loading = false, failed = false;
     };
-    void play_stream(const ::Stream &stream, bool transcode);
+    void play_stream(const ::Stream &stream);
     void watch_start(const std::string &url, const std::vector<std::string> &headers, double start,
-                     const std::string &title, const std::string &subtitle, bool direct);
+                     const std::string &title, const std::string &subtitle);
     void watch_update();
     void watch_stop(bool ended);
     void watch_save_progress(bool final, bool force_finished = false);
@@ -402,6 +404,8 @@ class Session
     void torrent_stats_poll();
     std::vector<std::string> pref_langs(const std::string &list) const;
     std::string server() const;
+    bool uses_server() const; // torrents play through it: it is set and turned on in Settings
+    void ask_server();
 
     Title make_title(const Item &item, bool with_progress) const;
     // The library's items carry no backdrop or description: both are asked of the
@@ -506,6 +510,13 @@ class Session
     std::string d_stream_heading_;
     std::vector<::Stream> d_streams_; // in the order the screen shows them
     std::vector<::Stream> d_found_;   // as the addons sent them
+    std::vector<std::string> d_sources_; // the addons asked, in the order they are installed
+    std::vector<std::string> d_waiting_; // the ones that have not answered yet
+    // The colours picked last (palette_for): what they were picked from, and since when a logo is waited for.
+    Palette palette_;
+    std::string palette_key_, palette_wait_key_;
+    double palette_wait_ = 0;
+    std::string d_addon_, d_quality_;    // chosen in the pickers, empty for all; kept from title to title
     int d_gen_ = 0, d_pending_ = 0, d_answered_ = 0, d_meta_gen_ = 0;
     bool d_open_ = false;
 

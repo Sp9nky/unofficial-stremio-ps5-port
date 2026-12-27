@@ -198,7 +198,7 @@ void load_settings(SettingsContent *out)
         row(Kind::action, "Account", "alex@example.com", false,
             "You are signed in to your Stremio account. Your library, addons and where you stopped watching sync from it. Select to sign out."),
         row(Kind::value, "Streaming server", "Not used", false,
-            "A Stremio streaming server is optional: streams play on this console without one. Set one only if you want the server to transcode."),
+            "A Stremio streaming server is optional: streams play on this console without one. Once it is set, torrents play through it."),
         row(Kind::value, "Play torrents with", "Built-in engine", false,
             "The built-in engine downloads torrents directly on this console, ahead of what you are watching, and keeps up to 16 GB on its storage."),
         row(Kind::toggle, "Hardware decoding", "", true,
@@ -235,8 +235,6 @@ bool load_detail(hui::gfx::Renderer &renderer, const std::string &art_dir, Detai
 
     *movie = DetailContent{};
     movie->title = titles[4];
-    movie->directors = "Mara Okonkwo";
-    movie->cast = "Idris Vale, Noor Haddad, Tomas Lindqvist, Wen Zhao, Elena Marchetti";
     movie->stream_heading = "Streams";
     movie->streams = {
         stream("4K", "[RD+] Torrentio", "Northbound.2024.2160p.WEB-DL.DDP5.1.HDR.H265-GRP.mkv", "HDR10  \xC2\xB7  Dolby Atmos",
@@ -250,10 +248,11 @@ bool load_detail(hui::gfx::Renderer &renderer, const std::string &art_dir, Detai
         stream("SD", "Stream Finder", "Northbound.2024.480p.WEBRip.x264.mp4", "", "0.9 GB", "177 seeds"),
     };
 
+    movie->addon_filter = {{{"All", 42}, {"Torrentio RD", 18}, {"Torrentio", 16}, {"Torrentio TB", 8}}, 1};
+    movie->quality_filter = {{{"All", 18}, {"4K", 5}, {"1080p", 8}, {"720p", 3}, {"SD", 2}}, 0};
+
     *series = DetailContent{};
     series->title = titles[1];
-    series->directors = "Priya Natarajan, Jonas Weil";
-    series->cast = "Camille Durand, Ibrahim Sesay, Lotte Hansen, Rafael Ortega, Mina Kobayashi";
     series->series = true;
     series->seasons = {"Season 1", "Season 2", "Season 3"};
     series->season = 1;
@@ -274,8 +273,12 @@ bool load_detail(hui::gfx::Renderer &renderer, const std::string &art_dir, Detai
             e.progress = 0.42f;
         series->episodes.push_back(e);
     }
+    series->stream_date = "Nov 1, 2023";
+    series->stream_synopsis = "The storm takes the last relay down. Mara stays at the station alone, and the voice on the old frequency finally says her name.";
     series->stream_heading = "S2 E5  \xC2\xB7  The Long Night";
     series->streams = movie->streams;
+    series->addon_filter = movie->addon_filter;
+    series->quality_filter = movie->quality_filter;
     for (Stream &s : series->streams)
     {
         auto swap = [&](const char *from, const char *to) {
@@ -351,7 +354,7 @@ LaunchState sample_launch(std::uint32_t backdrop, std::uint32_t poster)
     s.speed = "8.4 MB/s";
     s.done = "4 of 31 MB";
     s.hash = "3f9a6c1be07d4a52c8d1e9b0a47f3d6215c8e2ab";
-    s.backdrop = backdrop;
+    s.blur = backdrop;
     s.poster = poster;
     return s;
 }

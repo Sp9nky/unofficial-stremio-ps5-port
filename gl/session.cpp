@@ -450,11 +450,11 @@ void Session::refresh_settings()
                     : "Sign in to sync your addons, library and Continue Watching. Press Cross.");
     set(kProfile, Kind::value, "Change profile", profile_name(active_),
         "Choose who is watching, or add a profile. Each profile has its own Stremio account, library, Continue Watching and addons. Press Cross.");
-    set(kTorrents, Kind::value, "Play torrents with", prefs_.builtin_torrents ? "This app" : "Streaming server",
-        prefs_.builtin_torrents ? "The app downloads torrents itself; no server needed. Press Cross to use your server."
-                                : "Your Stremio streaming server downloads torrents. Press Cross to use the app's own.");
+    set(kTorrents, Kind::value, "Play torrents with", uses_server() ? "Streaming server" : "This console",
+        uses_server() ? "Every torrent plays through your streaming server. Press Cross to use this console instead."
+                      : "This console downloads torrents itself; no server needed. Press Cross to use your streaming server.");
     set(kServer, Kind::value, "Streaming server", prefs_.server_url.empty() ? "Not set" : prefs_.server_url,
-        "Optional: for server transcoding. Your Stremio server, for example http://192.168.1.20:11470.");
+        "Optional. The address of your Stremio server, for example http://192.168.1.20:11470. Torrents play through it once it is set.");
     set(kTorbox, Kind::value, "Torbox", prefs_.torbox_key.empty() ? "Not connected" : "Connected",
         debrid_confirm_ == 2 ? "Press Cross again to disconnect Torbox."
         : prefs_.torbox_key.empty()
@@ -507,23 +507,17 @@ void Session::settings_activate(int row)
         profile_picker_req_ = true;
         break;
     case kTorrents:
-        prefs_.builtin_torrents = !prefs_.builtin_torrents;
+        if (server().empty())
+        {
+            ask_server();
+            break;
+        }
+        prefs_.builtin_torrents = uses_server();
         save_prefs();
         cue(hui::audio::Cue::toggle);
         break;
     case kServer:
-        ask_text([this](const std::string &v) {
-            // The keyboard starts empty: typing nothing keeps the address.
-            std::string u = trim(v);
-            if (u.empty())
-                return;
-            if (u.find("://") == std::string::npos)
-                u = "http://" + u;
-            prefs_.server_url = u;
-            save_prefs();
-            cue(hui::audio::Cue::saved);
-            refresh_settings();
-        });
+        ask_server();
         break;
     case kTorbox:
         debrid_settings_press(2);
@@ -634,6 +628,24 @@ void Session::say(const std::string &message, double seconds, bool error)
     toast_open = true;
     cue(hui::audio::Cue::notify);
     toast_until_ = now_seconds() + seconds;
+}
+
+// The address of the streaming server. Setting it turns it on.
+void Session::ask_server()
+{
+    ask_text([this](const std::string &v) {
+        // The keyboard starts empty: typing nothing keeps the address.
+        std::string u = trim(v);
+        if (u.empty())
+            return;
+        if (u.find("://") == std::string::npos)
+            u = "http://" + u;
+        prefs_.server_url = u;
+        prefs_.builtin_torrents = false;
+        save_prefs();
+        cue(hui::audio::Cue::saved);
+        refresh_settings();
+    });
 }
 
 void Session::open_dropdown(const std::string &title, const std::vector<std::string> &options, int active,
@@ -943,6 +955,35 @@ bool Session::boot_check(double t) const
 // Artwork: the textures for what is near the cursor; the rest only if they are
 // already on the GPU.
 
+// The colours for a title with this artwork. Grey until the wallpaper is here; a logo still on its way is waited for a
+// little, so that the page does not change its colour twice.
+Palette Session::palette_for(const std::string &background, const std::string &logo)
+{
+    tex_.get(background, ArtKind::swatch);
+    tex_.get(logo, ArtKind::logo);
+    const TexCache::Pixels *wall = tex_.pixels(background, ArtKind::swatch), *mark = tex_.pixels(logo, ArtKind::logo);
+    const std::string key = background + "\n" + (mark ? logo : std::string());
+    if (key == palette_key_)
+        return palette_;
+    if (!wall)
+        return {};
+    if (!mark && !tex_.settled(logo, ArtKind::logo))
+    {
+        if (palette_wait_key_ != key)
+        {
+            palette_wait_key_ = key;
+            palette_wait_ = now_seconds();
+        }
+        if (now_seconds() - palette_wait_ < 2.5)
+            return {};
+    }
+    static const TexCache::Pixels none;
+    const TexCache::Pixels &m = mark ? *mark : none;
+    palette_ = pick_palette(wall->rgba, wall->w, wall->h, m.rgba, m.w, m.h);
+    palette_key_ = key;
+    return palette_;
+}
+
 void Session::refresh_art(const Cursor &cursor)
 {
     const auto fetch = [&](const std::string &url, ArtKind kind, bool near) {
@@ -1016,7 +1057,8 @@ void Session::refresh_art(const Cursor &cursor)
     // Starting a stream: the title's picture behind the ring and in it.
     if (launch_open)
     {
-        launch.backdrop = fetch(w_item_.background, ArtKind::backdrop, true);
+        launch.blur = fetch(w_item_.background, ArtKind::blur, true);
+        launch.palette = palette_for(w_item_.background, w_item_.logo);
         launch.poster = fetch(w_item_.poster, ArtKind::poster, true);
     }
 
@@ -1050,6 +1092,14 @@ void Session::refresh_art(const Cursor &cursor)
     {
         const std::string &background = d_meta_loaded_ && !d_meta_.background.empty() ? d_meta_.background : d_item_.background;
         detail.title.backdrop = fetch(background, ArtKind::backdrop, true);
+        const std::string &logo = d_meta_loaded_ && !d_meta_.logo.empty() ? d_meta_.logo : d_item_.logo;
+        detail.logo = fetch(logo, ArtKind::logo, true);
+        // Both are made from the backdrop on disk: asked for before it is there, they would each download it again.
+        if (detail.title.backdrop != 0 || tex_.cached(background, ArtKind::blur))
+        {
+            detail.blur = fetch(background, ArtKind::blur, true);
+            detail.palette = palette_for(background, logo);
+        }
         for (std::size_t i = 0; i < detail.episodes.size() && i < d_season_videos_.size(); ++i)
             detail.episodes[i].thumb = fetch(d_season_videos_[i]->thumbnail, ArtKind::thumb,
                                              std::abs(static_cast<int>(i) - cursor.episode) < 10);
