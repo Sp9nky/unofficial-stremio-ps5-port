@@ -43,14 +43,18 @@ if ! [ -e "$SDK/target/user/homebrew/lib/libavformat.a" ]; then
 fi
 export PS5_PAYLOAD_SDK="$SDK"
 
+# github.com/blackbearreloaded, where the three downloads below came from, is gone.
+# These are copies of the same versions; the commit hash or SHA-256 fixes the content.
+fetch_pinned() { # <dir> <url> <full commit hash>
+    [ -d "$1/.git" ] || git init -q "$1"
+    git -C "$1" cat-file -e "$3^{commit}" 2>/dev/null || git -C "$1" fetch -q "$2" "$3"
+    git -C "$1" checkout -q "$3"
+}
+
 # The native app's PS5 tooling (converter, signer, libc.prx loader shim) comes
 # from ps5-native-app-boilerplate.
 BP="${BOILERPLATE_DIR:-$HOME/ps5-native-app-boilerplate}"
-BP_COMMIT=f98de73
-if ! [ -d "$BP/.git" ]; then
-    git clone -q https://github.com/blackbearreloaded/ps5-native-app-boilerplate.git "$BP"
-fi
-git -C "$BP" fetch -q origin && git -C "$BP" checkout -q "$BP_COMMIT"
+fetch_pinned "$BP" https://github.com/drakmor/ps5-native-app-boilerplate.git f98de734b68b0b980d38ff03a330066afd6ae16d
 make -C "$BP" deps >/dev/null
 [ -f "$BP/runtime/libc.prx" ] || (cd "$BP" && bash tools/rebuild-libc.sh >/dev/null)
 (cd "$BP" && bash tools/build-host-tools.sh >/dev/null)
@@ -59,11 +63,17 @@ make -C "$BP" deps >/dev/null
 # downloaded by ps5-homebrew-ui's own script. The toolkit's sources are in
 # third_party/hui; the clone is only for that script.
 KIT="${KIT_DIR:-$HOME/ps5-homebrew-ui}"
-KIT_COMMIT=4bd9425
-if ! [ -d "$KIT/.git" ]; then
-    git clone -q https://github.com/blackbearreloaded/ps5-homebrew-ui.git "$KIT"
+fetch_pinned "$KIT" https://github.com/BlackBearRevived/ps5-homebrew-ui.git 4bd942579dd981b3df9c740438489ca6a614ddc0
+
+# Put the OpenGL SDK where the toolkit's script looks, so it does not need its own URL.
+GL_ARCHIVE="$KIT/.deps/ps5-opengl/ps5-opengl-sdk-1.0.0.tar.gz"
+if ! [ -e "${GL_ARCHIVE%.tar.gz}/sdk/manifest.sha256" ] && ! [ -e "$GL_ARCHIVE" ]; then
+    mkdir -p "$(dirname "$GL_ARCHIVE")"
+    wget -q --show-progress -O "$GL_ARCHIVE.part" \
+        https://github.com/JVK3R/ps5-opengl/releases/download/v1.0.0/ps5-opengl-sdk-1.0.0.tar.gz
+    echo "f93643c04c843d56143b00951df1f8042ea7706ae9f19e4e9abf158e1ead77c5  $GL_ARCHIVE.part" | sha256sum --check --quiet
+    mv "$GL_ARCHIVE.part" "$GL_ARCHIVE"
 fi
-git -C "$KIT" fetch -q origin && git -C "$KIT" checkout -q "$KIT_COMMIT"
 
 # ---------------------------------------------------------------------------
 BOILERPLATE_DIR="$BP" KIT_DIR="$KIT" bash "$HERE/gl/build.sh" PPSA77711 "Stremio"
