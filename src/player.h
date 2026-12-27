@@ -234,7 +234,8 @@ private:
 	PcmOut pcm_;
 	SwrContext* swr_ = nullptr;
 	std::mutex clock_m_;
-	double audio_end_pts_ = -1;  // pts at the end of what's queued for output
+	double audio_end_pts_ = -1;       // pts at the end of what's queued for output
+	bool audio_clock_ended_ = false;  // audio finished before video: wall clock carries on
 	std::atomic<bool> audio_drained_{false};
 
 	// Wall clock (no audio)
