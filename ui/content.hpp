@@ -156,13 +156,13 @@ struct PlayerState
     std::string subs;       // "Greek", "Off"
     std::string line;       // the subtitle on screen
     bool controls = true;   // shown on a button press, hidden after a few seconds
-    bool menu = false;      // the track menu
+    bool menu = false;      // the settings bar (player_menu.hpp)
     std::vector<std::string> audio_tracks;
     std::vector<std::string> subtitle_tracks;
     int audio_active = 0;
     int subtitle_active = 0;
-    int menu_column = 0;
-    int menu_row = 0;
+    int menu_column = 0;    // the open tab
+    int menu_row = 0;       // the card under the cursor
     std::string stats;           // "H264 1920x800 (hardware) · 24 fps · buffered 12.0s · dropped 0 of 450"
     int sub_size = 1;            // 0 small, 1 medium, 2 large
     std::string subtitle_delay;  // "+0.25 s"

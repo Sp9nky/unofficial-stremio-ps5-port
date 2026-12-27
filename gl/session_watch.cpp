@@ -5,6 +5,7 @@
 #include "session.hpp"
 
 #include "hdr_out.hpp"
+#include "player_menu.hpp"
 #include "stream_json.hpp"
 #include "system_status.hpp"
 
@@ -1201,31 +1202,18 @@ void Session::watch_input(const hui::InputFrame &in)
 
     if (playing.menu)
     {
-        const std::size_t audio_count = playing.audio_tracks.size(), sub_count = playing.subtitle_tracks.size();
-        if (in.nav == Direction::left)
-            playing.menu_column = 0;
+        if (in.is_pressed(Action::page_prev))
+            menu_set_tab(playing, playing.menu_column - 1);
+        else if (in.is_pressed(Action::page_next))
+            menu_set_tab(playing, playing.menu_column + 1);
+        else if (in.nav == Direction::left)
+            menu_move(playing, -1);
         else if (in.nav == Direction::right)
-            playing.menu_column = 1;
-        else if (in.nav == Direction::up)
-            playing.menu_row = std::max(0, playing.menu_row - 1);
-        else if (in.nav == Direction::down)
-            playing.menu_row += 1;
-        const int count = static_cast<int>(playing.menu_column == 0 ? audio_count : sub_count);
-        playing.menu_row = std::clamp(playing.menu_row, 0, std::max(0, count - 1));
+            menu_move(playing, 1);
         if (in.is_pressed(Action::confirm))
-        {
-            if (playing.menu_column == 0)
-            {
-                const auto tracks = player_.audio_tracks();
-                if (playing.menu_row < static_cast<int>(tracks.size()))
-                    player_.select_audio(tracks[static_cast<std::size_t>(playing.menu_row)].stream);
-            }
-            else
-            {
-                watch_select_sub(playing.menu_row - 1);
-            }
-            w_menu_dirty_ = true;
-        }
+            watch_menu_confirm();
+        if (in.is_pressed(Action::west))
+            w_sub_delay_ = 0;
         if (in.is_pressed(Action::jump_prev))
             w_sub_delay_ -= 0.25;
         if (in.is_pressed(Action::jump_next))
@@ -1246,11 +1234,8 @@ void Session::watch_input(const hui::InputFrame &in)
     }
     else if (in.nav == Direction::up || in.is_pressed(Action::menu))
     {
-        playing.menu = true;
         watch_build_menu();
-        const auto tracks = player_.audio_tracks();
-        playing.menu_column = tracks.size() > 1 ? 0 : 1;
-        playing.menu_row = playing.menu_column == 0 ? playing.audio_active : playing.subtitle_active;
+        menu_open(playing);
     }
     else if (in.is_pressed(Action::l3))
     {
@@ -1322,6 +1307,37 @@ void Session::watch_input(const hui::InputFrame &in)
     }
 }
 
+void Session::watch_menu_confirm()
+{
+    const int row = playing.menu_row;
+    if (playing.menu_column == kTabAudio)
+    {
+        const auto tracks = player_.audio_tracks();
+        if (row < static_cast<int>(tracks.size()) &&
+            tracks[static_cast<std::size_t>(row)].stream != player_.audio_stream())
+            player_.select_audio(tracks[static_cast<std::size_t>(row)].stream);
+    }
+    else if (playing.menu_column == kTabSubtitles)
+    {
+        watch_select_sub(row - 1);
+    }
+    else if (playing.menu_column == kTabAppearance)
+    {
+        if (row == kDelayEarlier)
+            w_sub_delay_ -= 0.25;
+        else if (row == kDelayLater)
+            w_sub_delay_ += 0.25;
+        else
+        {
+            static const char *sizes[] = {"sub-s", "sub-m", "sub-l"};
+            prefs_.sub_size = sizes[row];
+            playing.sub_size = row;
+            save_prefs();
+            refresh_settings();
+        }
+    }
+}
+
 void Session::watch_build_menu()
 {
     w_menu_dirty_ = false;
@@ -1346,10 +1362,7 @@ void Session::watch_build_menu()
         playing.subtitle_tracks.push_back(label);
     }
     playing.subtitle_active = w_sub_active_ + 1;
-    playing.menu_row = std::min(playing.menu_row,
-                                std::max(0, static_cast<int>(playing.menu_column == 0 ? playing.audio_tracks.size()
-                                                                                       : playing.subtitle_tracks.size()) -
-                                                1));
+    menu_move(playing, 0); // the lists may have changed under the cursor
     char delay[48];
     std::snprintf(delay, sizeof(delay), "%+.2f s", w_sub_delay_);
     playing.subtitle_delay = delay;

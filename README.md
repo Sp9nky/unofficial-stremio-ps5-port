@@ -252,7 +252,12 @@ your sign-in should carry over; if it doesn't, sign in again.
 | | L3 | back to the start |
 | | □ / △ | next subtitle / next audio track |
 | | L2 / R2 | subtitle delay -/+ 0.25 s |
-| | D-pad up or Options | track menu |
+| | D-pad up or Options | player settings: audio, subtitles, appearance, info |
+| Player settings | L1 / R1 | previous / next tab |
+| | D-pad left / right, ✕ | move, choose |
+| | □ | subtitle delay back to zero |
+| | L2 / R2 | subtitle delay -/+ 0.25 s |
+| | ○ or Options | close |
 | | ○ | stop |
 
 ## Building

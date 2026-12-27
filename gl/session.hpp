@@ -382,6 +382,7 @@ class Session
     void watch_seek(double target_s);              // a seek the viewer asked for
     void watch_show_info();
     void watch_build_menu();
+    void watch_menu_confirm();
     void watch_select_sub(int index);
     void watch_load_addon_subtitles();
     void watch_auto_subtitles();
