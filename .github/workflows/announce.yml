@@ -22,6 +22,6 @@ jobs:
             if $tag == "" then
               {content: "Test: release announcements are connected.", allowed_mentions: {parse: []}}
             else
-              {content: "@everyone **New update: \($tag)**\n<\($url)>", allowed_mentions: {parse: ["everyone"]}}
+              {content: "@everyone **New update: \($tag)**\n\($url)", allowed_mentions: {parse: ["everyone"]}}
             end' |
           curl --fail -sS -H "Content-Type: application/json" -d @- "$WEBHOOK"
