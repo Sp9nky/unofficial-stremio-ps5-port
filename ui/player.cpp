@@ -230,7 +230,7 @@ void PlayerUi::draw_button(hui::gfx::DrawList &list, int button) const
 {
     static const float kX[kButtonCount] = {776.0f, 862.0f, 960.0f, 1058.0f, 1144.0f, 1682.0f, 1776.0f};
     const bool on = state.focus == button;
-    // A film has no next episode to balance "start over", which goes to the left corner instead.
+    // A film, or the last episode, has no next one to balance "start over", which goes to the left corner instead.
     const float x = button == kButtonRestart && !state.series ? 144.0f : kX[button], y = kButtonsY, r = button == kButtonPlay ? 42.0f : 34.0f;
     const Color ink = on ? theme::ground : theme::ink, back = on ? Color::rgb(0xffffff) : Color::rgb(0x35323f, 0.9f);
     list.circle(x, y, on ? r * (0.86f + 0.14f * focus_.value) : r, back);

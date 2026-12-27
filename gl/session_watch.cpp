@@ -735,7 +735,9 @@ void Session::watch_update()
         dlog("player: %s", playing.stats.c_str());
     }
     playing.has_next = !next_episode_id().empty();
-    playing.series = playing.has_next || w_item_.type == "series";
+    // The last episode of all is laid out like a film; until the list of episodes is known, assume there are more.
+    const bool episodes_known = d_open_ && d_meta_loaded_ && d_item_.id == w_item_.id;
+    playing.series = playing.has_next || (w_item_.type == "series" && !episodes_known);
     playing.controls = now < w_info_until_ || playing.paused || playing.menu || playing.scrub >= 0;
     if (playing.menu && w_menu_dirty_)
         watch_build_menu();

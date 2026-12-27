@@ -158,7 +158,7 @@ struct PlayerState
     bool controls = true;   // shown on a button press, hidden after a few seconds
     int focus = 2;          // the button under the cursor (PlayerButton in player_menu.hpp)
     bool has_next = false;  // there is a next episode
-    bool series = false;    // an episode: the row keeps its place for the next one, even at the last
+    bool series = false;    // an episode with more to come; a film and the very last episode have their own layout
     double scrub = -1.0;    // where the film will jump to, negative when not moving through it
     bool menu = false;      // the menu over the last two buttons
     std::vector<std::string> audio_tracks;
