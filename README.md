@@ -248,16 +248,14 @@ your sign-in should carry over; if it doesn't, sign in again.
 | | □ | play with the streaming server |
 | Player | Left stick left / right | move through the film: a flick is 10 s, hold to go faster, let go to jump there |
 | | L1 / R1 | back / forward 1 min |
-| | L2 / R2 | subtitle timing -/+ 0.25 s |
-| | □ / △ | next subtitle / next audio track |
+| | △ / □ | audio menu / subtitle menu |
 | | Touchpad | pause / play |
-| | Options | player settings |
 | | D-pad, ✕ | move between the buttons on screen, press one (pause / play when they are hidden) |
 | | D-pad down | hide the buttons |
 | Player menus | D-pad up / down, ✕ | move, choose |
-| | D-pad left / right | change size, timing or next episode; ✕ on timing sets it back to zero |
+| | D-pad left / right | change subtitle size or timing; ✕ on timing sets it back to zero |
 | | L1 / R1 | a page up / down |
-| | ○ | close |
+| | ○, or △ / □ again | close |
 | Player | ○ | stop, or cancel the jump while moving through the film |
 
 ## Building

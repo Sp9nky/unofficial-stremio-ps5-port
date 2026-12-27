@@ -27,7 +27,7 @@ int main()
     assert(s.focus == kButtonNext);
     for (int i = 0; i < 20; ++i)
         focus_move(s, 1);
-    assert(s.focus == kButtonSettings);
+    assert(s.focus == kButtonSubtitles);
     for (int i = 0; i < 20; ++i)
         focus_move(s, -1);
     assert(s.focus == kButtonRestart);
@@ -50,13 +50,16 @@ int main()
 
     menu_open(s, kTabAudio);
     assert(s.focus == kButtonAudio && s.menu_row == 1 && menu_count(s) == 2);
-    menu_open(s, kTabSettings);
-    assert(s.menu_row == 0 && menu_setting(s, 0) == kSetSize && menu_setting(s, 2) == kSetAutoplay);
+    menu_toggle(s, kTabSubtitles); // the other button switches
+    assert(s.menu && s.menu_column == kTabSubtitles && s.menu_row == 2);
+    menu_toggle(s, kTabSubtitles); // its own closes
+    assert(!s.menu && s.focus == kButtonSubtitles);
+    menu_toggle(s, kTabSubtitles);
 
     // The list got shorter, or is empty.
     s.menu_row = 9;
     menu_move(s, 0);
-    assert(s.menu_row == 2);
+    assert(s.menu_row == 4);
     s.audio_tracks.clear();
     menu_open(s, kTabAudio);
     menu_move(s, 1);

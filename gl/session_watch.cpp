@@ -1209,15 +1209,12 @@ void Session::watch_input(const hui::InputFrame &in)
     // The same everywhere, menu or not.
     if (in.is_pressed(Action::touch))
         player_.set_paused(!player_.paused());
-    else if (in.is_pressed(Action::west))
-        watch_next_sub();
-    else if (in.is_pressed(Action::north))
-        watch_next_audio();
-    else if (in.is_pressed(Action::jump_prev) || in.is_pressed(Action::jump_next))
+    if (in.is_pressed(Action::north) || in.is_pressed(Action::west))
     {
-        watch_menu_adjust(kSetTiming, in.is_pressed(Action::jump_next) ? 1 : -1);
-        if (!playing.menu)
-            say("Subtitle timing " + playing.subtitle_delay);
+        playing.scrub = -1;
+        watch_build_menu();
+        menu_toggle(playing, in.is_pressed(Action::north) ? kTabAudio : kTabSubtitles);
+        return;
     }
 
     if (playing.menu)
@@ -1235,9 +1232,7 @@ void Session::watch_input(const hui::InputFrame &in)
             menu_move(playing, 7);
         else if (in.is_pressed(Action::confirm))
             watch_menu_confirm();
-        else if (in.is_pressed(Action::menu) && playing.menu_column != kTabSettings)
-            menu_open(playing, kTabSettings);
-        else if (in.is_pressed(Action::back) || in.is_pressed(Action::menu))
+        else if (in.is_pressed(Action::back))
             playing.menu = false;
         if (playing.menu)
             watch_build_menu();
@@ -1260,8 +1255,6 @@ void Session::watch_input(const hui::InputFrame &in)
         else
             watch_press(playing.focus);
     }
-    else if (in.is_pressed(Action::menu))
-        watch_press(kButtonSettings);
     else if (in.is_pressed(Action::page_prev))
         watch_scrub(-60);
     else if (in.is_pressed(Action::page_next))
@@ -1342,33 +1335,6 @@ void Session::watch_scrub_stick(const hui::InputFrame &in)
         watch_scrub_commit();
 }
 
-void Session::watch_next_sub()
-{
-    // Cycle: off, each subtitle, off.
-    const int n = static_cast<int>(w_subs_.size());
-    if (n == 0)
-        say("No subtitles for this video");
-    else
-        watch_select_sub(w_sub_active_ + 1 >= n ? -1 : w_sub_active_ + 1);
-}
-
-void Session::watch_next_audio()
-{
-    const auto tracks = player_.audio_tracks();
-    if (tracks.size() < 2)
-    {
-        say(tracks.empty() ? "No audio" : "Only one audio track");
-        return;
-    }
-    std::size_t cur = 0;
-    for (std::size_t i = 0; i < tracks.size(); ++i)
-        if (tracks[i].stream == player_.audio_stream())
-            cur = i;
-    const auto &t = tracks[(cur + 1) % tracks.size()];
-    player_.select_audio(t.stream);
-    say("Audio: " + t.label);
-}
-
 void Session::watch_menu_confirm()
 {
     const int row = playing.menu_row, setting = menu_setting(playing, row);
@@ -1376,8 +1342,6 @@ void Session::watch_menu_confirm()
         watch_menu_adjust(kSetSize, playing.sub_size == 2 ? -2 : 1);
     else if (setting == kSetTiming)
         w_sub_delay_ = 0;
-    else if (setting == kSetAutoplay)
-        watch_menu_adjust(kSetAutoplay, 1);
     else if (playing.menu_column == kTabSubtitles)
         watch_select_sub(row - 1);
     else
@@ -1392,10 +1356,7 @@ void Session::watch_menu_confirm()
 void Session::watch_menu_adjust(int setting, int step)
 {
     if (setting == kSetTiming)
-    {
         w_sub_delay_ += 0.25 * step;
-        watch_build_menu(); // its text
-    }
     else if (setting == kSetSize)
     {
         static const char *sizes[] = {"sub-s", "sub-m", "sub-l"};
@@ -1404,12 +1365,6 @@ void Session::watch_menu_adjust(int setting, int step)
             return;
         playing.sub_size = size;
         prefs_.sub_size = sizes[size];
-        save_prefs();
-        refresh_settings();
-    }
-    else if (setting == kSetAutoplay)
-    {
-        prefs_.autoplay_next = !prefs_.autoplay_next;
         save_prefs();
         refresh_settings();
     }
@@ -1443,7 +1398,6 @@ void Session::watch_build_menu()
     char delay[48];
     std::snprintf(delay, sizeof(delay), "%+.2f s", w_sub_delay_);
     playing.subtitle_delay = delay;
-    playing.autoplay = prefs_.autoplay_next;
 }
 
 // ---------------------------------------------------------------------------
@@ -1454,13 +1408,15 @@ void Session::watch_select_sub(int index)
     if (index < 0 || index >= static_cast<int>(w_subs_.size()))
     {
         w_sub_active_ = -1;
-        say("Subtitles off");
+        if (!playing.menu) // the menu shows it
+            say("Subtitles off");
         w_menu_dirty_ = true;
         return;
     }
     w_sub_active_ = index;
     WatchSub &ws = w_subs_[static_cast<std::size_t>(index)];
-    say("Subtitles: " + ws.label);
+    if (!playing.menu)
+        say("Subtitles: " + ws.label);
     if (ws.embedded < 0 && ws.cues.empty() && !ws.loading)
     {
         ws.loading = true;

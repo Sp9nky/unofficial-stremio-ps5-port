@@ -34,6 +34,8 @@ class PlayerUi
     hui::tween::Spring controls_;
     hui::tween::Spring menu_;
     hui::tween::Spring menu_scroll_; // the first track shown, in rows
+    hui::tween::Spring focus_; // the button under the cursor swells into place
+    int focus_button_ = -1;
     int menu_tab_ = -1;              // the tab menu_scroll_ belongs to
     hui::tween::Spring paused_;
     hui::tween::Spring buffering_;

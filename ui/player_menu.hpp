@@ -20,25 +20,22 @@ enum PlayerButton
     kButtonNext, // only for a series with an episode left
     kButtonAudio,
     kButtonSubtitles,
-    kButtonSettings,
     kButtonCount
 };
 
-// The menu over each of the last three buttons (PlayerState::menu_column).
+// The menu over each of the last two buttons (PlayerState::menu_column).
 enum PlayerTab
 {
     kTabAudio,
-    kTabSubtitles,
-    kTabSettings
+    kTabSubtitles
 };
 
-// Rows that are changed with left and right; they follow the tracks.
+// Rows under the subtitles that are changed with left and right.
 enum MenuSetting
 {
     kSetNone = -1, // a track
     kSetSize,
-    kSetTiming,
-    kSetAutoplay
+    kSetTiming
 };
 
 inline void focus_move(PlayerState &s, int step)
@@ -51,14 +48,12 @@ inline void focus_move(PlayerState &s, int step)
 
 inline int menu_tracks(const PlayerState &s)
 {
-    return static_cast<int>(s.menu_column == kTabAudio       ? s.audio_tracks.size()
-                            : s.menu_column == kTabSubtitles ? s.subtitle_tracks.size()
-                                                             : 0);
+    return static_cast<int>(s.menu_column == kTabAudio ? s.audio_tracks.size() : s.subtitle_tracks.size());
 }
 
 inline int menu_count(const PlayerState &s)
 {
-    return menu_tracks(s) + (s.menu_column == kTabSettings ? 3 : s.menu_column == kTabSubtitles ? 2 : 0);
+    return menu_tracks(s) + (s.menu_column == kTabSubtitles ? 2 : 0);
 }
 
 inline int menu_setting(const PlayerState &s, int row)
@@ -84,8 +79,17 @@ inline void menu_open(PlayerState &s, int tab)
     s.menu = true;
     s.menu_column = tab;
     s.focus = kButtonAudio + tab;
-    s.menu_row = tab == kTabAudio ? s.audio_active : tab == kTabSubtitles ? s.subtitle_active : 0;
+    s.menu_row = tab == kTabAudio ? s.audio_active : s.subtitle_active;
     menu_move(s, 0);
+}
+
+// Its own button opens a menu and closes it again; the other one's switches.
+inline void menu_toggle(PlayerState &s, int tab)
+{
+    if (s.menu && s.menu_column == tab)
+        s.menu = false;
+    else
+        menu_open(s, tab);
 }
 
 // Moves the point to jump to; it starts from what is playing.

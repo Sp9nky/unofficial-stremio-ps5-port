@@ -388,8 +388,6 @@ class Session
     void watch_scrub(double seconds);
     void watch_scrub_stick(const hui::InputFrame &input);
     void watch_scrub_commit();
-    void watch_next_sub();
-    void watch_next_audio();
     void watch_select_sub(int index);
     void watch_load_addon_subtitles();
     void watch_auto_subtitles();

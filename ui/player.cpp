@@ -153,6 +153,8 @@ void PlayerUi::snap()
     menu_.snap(state.menu ? 1.0f : 0.0f);
     menu_scroll_.snap(menu_first(state));
     menu_tab_ = state.menu_column;
+    focus_button_ = state.focus;
+    focus_.snap(1.0f);
     paused_.snap(state.paused ? 1.0f : 0.0f);
     buffering_.snap(state.buffering >= 0 ? 1.0f : 0.0f);
 }
@@ -166,6 +168,13 @@ void PlayerUi::update(float dt)
     menu_.update(dt, 18.0f);
     if (menu_tab_ != state.menu_column || menu_.value < 0.01f)
         menu_scroll_.snap(menu_first(state)); // another list: nothing to slide from
+    if (menu_tab_ != state.menu_column)
+        menu_.value = std::min(menu_.value, 0.4f); // and it opens anew over its own button
+    if (focus_button_ != state.focus)
+        focus_.snap(0.0f);
+    focus_button_ = state.focus;
+    focus_.target = 1.0f;
+    focus_.update(dt, 26.0f);
     menu_tab_ = state.menu_column;
     menu_scroll_.target = menu_first(state);
     menu_scroll_.update(dt, 22.0f);
@@ -196,7 +205,7 @@ void PlayerUi::draw_subtitle(hui::gfx::DrawList &list) const
         // Long lines are wrapped to fit the screen.
         std::vector<std::string> wrapped;
         for (const std::string &line : lines)
-            for (std::string &part : wrap_line(*env_.fonts.semibold.font, line, size, aside > 0.5f ? 1000.0f : theme::kScreenW * 0.84f))
+            for (std::string &part : wrap_line(*env_.fonts.semibold.font, line, size, aside > 0.5f ? 1050.0f : theme::kScreenW * 0.84f))
                 wrapped.push_back(std::move(part));
         lines = std::move(wrapped);
     }
@@ -213,11 +222,11 @@ void PlayerUi::draw_subtitle(hui::gfx::DrawList &list) const
 // One round button: white under the cursor with its name below, otherwise with the shortcut that does the same.
 void PlayerUi::draw_button(hui::gfx::DrawList &list, int button) const
 {
-    static const float kX[kButtonCount] = {720.0f, 834.0f, 960.0f, 1086.0f, 1200.0f, 1538.0f, 1652.0f, 1766.0f};
+    static const float kX[kButtonCount] = {720.0f, 834.0f, 960.0f, 1086.0f, 1200.0f, 1652.0f, 1766.0f};
     const bool on = state.focus == button;
     const float x = kX[button], y = kButtonsY, r = button == kButtonPlay ? 56.0f : 44.0f;
     const Color ink = on ? theme::ground : theme::ink, back = on ? Color::rgb(0xffffff) : Color::rgb(0x35323f, 0.9f);
-    list.circle(x, y, r, back);
+    list.circle(x, y, on ? r * (0.86f + 0.14f * focus_.value) : r, back);
 
     constexpr float kRightAngle = 1.5708f;
     std::string label;
@@ -263,7 +272,7 @@ void PlayerUi::draw_button(hui::gfx::DrawList &list, int button) const
         list.arc(x, y, 15.0f, 3.2f, 0.95f, 1.24f, ink);
         list.arc(x, y, 23.0f, 3.2f, 0.95f, 1.24f, ink);
         break;
-    case kButtonSubtitles:
+    default:
         label = "Subtitles: " + split_label(state.subs).first;
         shortcut = hui::ui::Button::square;
         list.bordered_rect({x - 20.0f, y - 15.0f, 40.0f, 30.0f}, 7.0f, ink.with_alpha(0.0f), 3.2f, ink);
@@ -272,17 +281,10 @@ void PlayerUi::draw_button(hui::gfx::DrawList &list, int button) const
         list.line(x - 11.0f, y - 2.0f, x - 7.0f, y - 2.0f, 3.2f, ink);
         list.line(x - 1.0f, y - 2.0f, x + 11.0f, y - 2.0f, 3.2f, ink);
         break;
-    default:
-        label = "Settings";
-        shortcut = hui::ui::Button::options;
-        list.line(x - 17.0f, y - 8.0f, x + 17.0f, y - 8.0f, 3.2f, ink);
-        list.line(x - 17.0f, y + 8.0f, x + 17.0f, y + 8.0f, 3.2f, ink);
-        list.circle(x + 6.0f, y - 8.0f, 6.0f, ink);
-        list.circle(x - 6.0f, y + 8.0f, 6.0f, ink);
     }
     if (on)
     {
-        // The three on the right end at the timeline's edge, however long the track's name is.
+        // The two on the right end at the timeline's edge, however long the track's name is.
         const bool edge = button >= kButtonAudio;
         text(list, env_.fonts.semibold, env_.fonts.semibold.font->fit(label, 26.0f, 480.0f), edge ? 1810.0f : x, 1036.0f, 26.0f,
              theme::ink, edge ? Align::right : Align::center);
@@ -336,15 +338,12 @@ void PlayerUi::draw_controls(hui::gfx::DrawList &list, float amount) const
     layout.item_gap = 34.0f;
     layout.font = &env_.fonts.regular;
     const hui::ui::Hint moving[] = {{hui::ui::Button::cross, "Jump now"}, {hui::ui::Button::circle, "Cancel"}};
-    const hui::ui::Hint usual[] = {{hui::ui::Button::left_stick, "Move through the film"},
-                                   {hui::ui::Button::l1, "1 min", hui::ui::Button::r1},
-                                   {hui::ui::Button::l2, "Subtitle timing", hui::ui::Button::r2}};
+    const hui::ui::Hint usual[] = {{hui::ui::Button::l1, "1 min", hui::ui::Button::r1}};
     const hui::ui::Hint in_menu[] = {{hui::ui::Button::cross, "Choose"},
-                                     {hui::ui::Button::l1, "Page", hui::ui::Button::r1},
-                                     {hui::ui::Button::l2, "Subtitle timing", hui::ui::Button::r2},
-                                     {hui::ui::Button::circle, "Close"}};
+                                     {hui::ui::Button::circle, "Close"},
+                                     {hui::ui::Button::l1, "Page", hui::ui::Button::r1}}; // only for a long list
     const hui::ui::Hint *hints = scrubbing ? moving : state.menu ? in_menu : usual;
-    const int count = scrubbing ? 2 : state.menu ? 4 : 3;
+    const int count = scrubbing ? 2 : !state.menu ? 1 : menu_tracks(state) > kMenuRows ? 3 : 2;
     hui::ui::draw_hints(list, env_.fonts, hui::ui::GlyphStyle::dark(), hints, count,
                         960.0f - 0.5f * hui::ui::measure_hints(env_.fonts, hints, count, layout), false, layout);
 
@@ -372,34 +371,16 @@ void PlayerUi::draw_buffering(hui::gfx::DrawList &list, float amount) const
     list.pop_opacity();
 }
 
-// The menu over the audio, subtitles or settings button: tracks, then what is changed with left and right.
+// The menu over the audio or subtitles button: tracks, then what is changed with left and right.
 void PlayerUi::draw_menu(hui::gfx::DrawList &list, float amount) const
 {
     const auto &fonts = env_.fonts;
-    const std::vector<std::string> none;
-    const std::vector<std::string> &tracks = state.menu_column == kTabAudio       ? state.audio_tracks
-                                             : state.menu_column == kTabSubtitles ? state.subtitle_tracks
-                                                                                  : none;
+    const std::vector<std::string> &tracks = state.menu_column == kTabAudio ? state.audio_tracks : state.subtitle_tracks;
     const int active = state.menu_column == kTabAudio ? state.audio_active : state.subtitle_active;
     const int total = static_cast<int>(tracks.size()), settings = menu_count(state) - total;
 
-    // How it is being decoded, and the download: only in the settings menu.
-    std::vector<std::string> facts;
-    if (state.menu_column == kTabSettings)
-    {
-        for (std::string rest = state.stats; !rest.empty();)
-        {
-            auto [fact, more] = split_label(rest);
-            facts.push_back(std::move(fact));
-            rest = std::move(more);
-        }
-        if (!state.net.empty())
-            facts.push_back(state.net);
-    }
-
     const float list_h = kRowH * static_cast<float>(std::min(total, kMenuRows));
-    const bool rule = settings > 0 && (total > 0 || !facts.empty());
-    const float h = 28.0f + list_h + kRowH * static_cast<float>(settings) + (rule ? 21.0f : 0.0f) + 38.0f * static_cast<float>(facts.size()) +
+    const float h = 28.0f + list_h + kRowH * static_cast<float>(settings) + (settings > 0 ? 21.0f : 0.0f) +
                     (menu_count(state) == 0 ? kRowH : 0.0f);
     const Rect panel{1190.0f, 770.0f - h, 620.0f, h};
     const float left = panel.x + 14.0f, width = panel.w - 28.0f;
@@ -437,12 +418,11 @@ void PlayerUi::draw_menu(hui::gfx::DrawList &list, float amount) const
     list.pop_clip();
 
     float y = panel.y + 14.0f + list_h;
-    const auto draw_rule = [&] {
+    if (settings > 0)
+    {
         list.rounded_rect({left + 20.0f, y + 10.0f, width - 40.0f, 1.0f}, 0.0f, Color::rgb(0xffffff, 0.16f));
         y += 21.0f;
-    };
-    if (rule && total > 0)
-        draw_rule();
+    }
     static const char *const kSizes[] = {"Small", "Medium", "Large"};
     for (int k = 0; k < settings; ++k, y += kRowH)
     {
@@ -451,11 +431,8 @@ void PlayerUi::draw_menu(hui::gfx::DrawList &list, float amount) const
         if (focused)
             list.rounded_rect(r, 14.0f, Color::rgb(0xffffff));
         const Color ink = focused ? theme::ground : theme::ink, soft = ink.with_alpha(0.7f);
-        const std::string name = k == kSetSize ? "Subtitle size" : k == kSetTiming ? "Subtitle timing" : "Autoplay next episode";
-        const std::string value = k == kSetSize     ? kSizes[std::clamp(state.sub_size, 0, 2)]
-                                  : k == kSetTiming ? state.subtitle_delay
-                                  : state.autoplay  ? "On"
-                                                    : "Off";
+        const std::string name = k == kSetSize ? "Subtitle size" : "Subtitle timing";
+        const std::string value = k == kSetSize ? kSizes[std::clamp(state.sub_size, 0, 2)] : state.subtitle_delay;
         text(list, fonts.regular, name, r.x + 20.0f, r.cy() + 9.0f, 27.0f, ink);
         const float mid = r.x + r.w - 126.0f;
         text(list, fonts.semibold, value, mid, r.cy() + 9.0f, 27.0f, ink, Align::center);
@@ -465,13 +442,6 @@ void PlayerUi::draw_menu(hui::gfx::DrawList &list, float amount) const
             list.line(tip, r.cy(), tip - side * 8.0f, r.cy() - 9.0f, 3.2f, soft);
             list.line(tip, r.cy(), tip - side * 8.0f, r.cy() + 9.0f, 3.2f, soft);
         }
-    }
-    if (rule && total == 0)
-        draw_rule();
-    for (const std::string &fact : facts)
-    {
-        text(list, fonts.regular, fonts.regular.font->fit(fact, 23.0f, width - 40.0f), left + 20.0f, y + 27.0f, 23.0f, theme::ink_2);
-        y += 38.0f;
     }
     list.pop_transform();
     list.pop_opacity();
