@@ -17,7 +17,7 @@ make_video long -f lavfi -i "sine=d=5"
 make_video silent
 make_video dual -f lavfi -i "sine=d=2.5" -f lavfi -i "sine=f=300:d=4" -map 0:v -map 1:a -map 2:a
 ${CXX:-clang++-18} -std=c++20 -O1 -g ${SANITIZE:-} -I"$root/src" -I"$root/third_party" "$root/tools/tests/player_end_test.cpp" \
-    "$root"/src/{player,netstream,http,util,tasks,pcm_out,hwdec_ps5,yuv_convert,subtitles,stremio,bidi}.cpp "$root"/src/torrent/*.cpp \
+    "$root"/src/{player,netstream,http,util,tasks,pcm_out,hwdec_ps5,yuv_convert,subtitles,stremio,bidi}.cpp "$root"/src/torrent/*.cpp "$root"/src/usenet/*.cpp \
     $(pkg-config --cflags --libs libavformat libavcodec libavutil libswresample libswscale) ${LIB_FLAGS:-} -lcurl -lcrypto -lpthread -o "$out/test"
 python3 "$root/tools/tests/serve_ranges.py" "$port" "$out" &
 server=$!

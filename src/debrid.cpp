@@ -548,7 +548,7 @@ bool can_resolve(const ::Stream& stream, const Credentials& keys, int season, in
 }
 
 bool listed(const ::Stream& stream, const Credentials& keys) {
-	if (!stream.url.empty() || can_resolve(stream, keys)) return true;
+	if (!stream.url.empty() || stream.usenet() || can_resolve(stream, keys)) return true;
 	// A torrent plays with the app's engine or the server, unless Torbox is the one resolving torrents.
 	if (!stream.info_hash.empty()) return keys.torbox_key.empty();
 	return false; // a stream only a service could play

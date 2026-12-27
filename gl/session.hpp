@@ -10,6 +10,7 @@
 #pragma once
 
 #include "art.hpp"
+#include "stream_tests.hpp"
 #include "content.hpp"
 #include "ime.hpp"
 #include "model.hpp"
@@ -278,6 +279,7 @@ class Session
 
   private:
     template <typename T> void bg(std::function<T()> work, std::function<void(T &)> done);
+    template <typename T> void bg_now(std::function<T()> work, std::function<void(T &)> done); // tasks.h, g_tasks_now
 
     struct UpdateJob;
     struct UpdateOffer;
@@ -517,6 +519,13 @@ class Session
     std::string palette_key_, palette_wait_key_;
     double palette_wait_ = 0;
     std::string d_addon_, d_quality_;    // chosen in the pickers, empty for all; kept from title to title
+    // Usenet releases asked for at the provider (stream_tests.hpp), by the address of their NZB, for this run of the app.
+    std::map<std::string, Tested> d_tested_;
+    std::shared_ptr<std::atomic<bool>> d_test_cancel_;
+    bool d_test_off_ = false; // the indexer's limit is reached
+    Tested tested(const ::Stream &st) const;
+    void detail_test(const std::vector<::Stream> &shown);
+    void detail_test_stop();
     int d_gen_ = 0, d_pending_ = 0, d_answered_ = 0, d_meta_gen_ = 0;
     bool d_open_ = false;
 
@@ -575,6 +584,11 @@ class Session
 template <typename T> void Session::bg(std::function<T()> work, std::function<void(T &)> done)
 {
     g_tasks.run<T>(std::move(work), std::move(done));
+}
+
+template <typename T> void Session::bg_now(std::function<T()> work, std::function<void(T &)> done)
+{
+    g_tasks_now.run<T>(std::move(work), std::move(done));
 }
 
 } // namespace sx

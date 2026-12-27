@@ -14,6 +14,9 @@
 class Tasks {
 public:
 	void start(int workers);
+	// As many as there is work for, up to `most`, each ending when it has had nothing to do for a moment. The console
+	// refuses threads somewhere above forty, and a playing video needs about twenty of them.
+	void start_on_demand(int most);
 	void stop();
 
 	// Runs `work` on a worker thread.
@@ -26,7 +29,13 @@ public:
 	template <typename T>
 	void run(std::function<T()> work, std::function<void(T&)> done) {
 		run([this, work, done]() {
-			auto value = std::make_shared<T>(work());
+			// `done` is always called: something on the screen is waiting for it.
+			auto value = std::make_shared<T>();
+			try {
+				*value = work();
+			} catch (const std::exception& e) {
+				failed(e.what());
+			}
 			post([value, done]() { done(*value); });
 		});
 	}
@@ -38,15 +47,21 @@ public:
 
 private:
 	void worker_loop();
+	void demand_loop();
+	static void failed(const char* what);
 
 	mutable std::mutex mutex_;
 	std::condition_variable cv_;
 	std::deque<std::function<void()>> work_;
 	std::vector<std::thread> threads_;
 	bool stopping_ = false;
+	int most_ = 0, alive_ = 0, idle_ = 0;  // on demand
 
 	std::mutex ui_mutex_;
 	std::vector<std::function<void()>> ui_;
 };
 
 extern Tasks g_tasks;
+// For what somebody is waiting for on the screen (a title's details and streams, playing): these never queue behind
+// the Board's catalogs, where one addon that does not answer holds a worker for 20 s at a time.
+extern Tasks g_tasks_now;

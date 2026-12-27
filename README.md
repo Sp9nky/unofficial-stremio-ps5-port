@@ -250,6 +250,11 @@ Fewer buffering stops:
   for the add-on and the quality (4K, 1080p, 720p, ...) of the streams.
 - **Player** (FFmpeg, hardware decoding) with subtitles (from addons), audio
   track selection, seeking, and resume (Continue Watching).
+- **Usenet streams** from addons that send an NZB with your provider's servers (AIOStreams with
+  its NNTP service, for example): the app gets the articles itself, over TLS, just ahead of what
+  you're watching. Plain, split and uncompressed RAR releases play, also password-protected ones
+  when the NZB has the password. The best ones are looked up at your provider first, and those
+  that are gone leave the list.
 - **Torrent statistics** (peers, speed, progress) while a torrent starts.
 - **Profiles**: one Stremio account per person, chosen on a Who's watching? screen.
 - **Updates inside the app**: it finds, downloads, verifies and installs new versions.
@@ -372,6 +377,7 @@ ui/           the screens and their look: Board, Discover, Library, Addons, Sett
 src/          what is underneath: the Stremio API, HTTP, the FFmpeg player and hardware
               decoder, subtitles, audio output
 src/torrent/  the built-in torrent engine and the player's torrent input
+src/usenet/   the Usenet engine: NZB, NNTP, yEnc, RAR volumes, and the player's Usenet input
 native/       native PS5 build: link script, runtime fixes, stubs
 third_party/  hui (ps5-homebrew-ui, vendored), nlohmann/json, stb_image
 app/          what the console reads: icons, fonts, certificates, the home-screen
@@ -383,6 +389,7 @@ tools/        preview/ (renders the screens on a PC), make_icons.sh (icons from
 
 ## Status and known limitations
 
+- Usenet: compressed RAR, 7z and ZIP releases can't be streamed, and there is no par2 repair.
 - The PS5 doesn't let the app accept incoming connections, so torrents only
   use peers the app can connect to; torrents with few reachable seeders start
   slowly or stop to buffer.

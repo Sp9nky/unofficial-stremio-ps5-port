@@ -481,6 +481,27 @@ void Detail::draw_menu(hui::gfx::DrawList &list) const
     list.pop_clip();
 }
 
+// Where a Usenet stream is from, in the source's own colour, and before it whether it has been found to exist.
+void Detail::draw_source(hui::gfx::DrawList &list, const Stream &s, float right, float cy) const
+{
+    const Color colour = s.source == "Easynews" ? Color::rgb(0x2fb67c) : s.source == "NZBgeek" ? Color::rgb(0xf0a030) : Color::rgb(0x8a86a0);
+    const float w = env_.fonts.semibold.measure(s.source, 19.0f) + 24.0f;
+    const Rect pill{right - w, cy - 15.0f, w, 30.0f};
+    list.bordered_rect(pill, 15.0f, colour.with_alpha(0.18f), 1.5f, colour.with_alpha(0.75f));
+    text(list, env_.fonts.semibold, s.source, pill.cx(), cy + 6.5f, 19.0f, colour, Align::center);
+    const float x = pill.x - 20.0f;
+    if (s.test == Stream::Test::there)
+    {
+        list.circle(x, cy, 12.0f, theme::watched);
+        list.line(x - 5.0f, cy + 0.5f, x - 1.5f, cy + 4.5f, 2.6f, Color::rgb(0xffffff));
+        list.line(x - 1.5f, cy + 4.5f, x + 5.5f, cy - 4.5f, 2.6f, Color::rgb(0xffffff));
+    }
+    else if (s.test == Stream::Test::testing)
+        for (int i = 0; i < 3; ++i)
+            list.circle(x - 12.0f + 9.0f * static_cast<float>(i), cy, 3.2f,
+                        Color::rgb(0xffffff, 0.35f + 0.45f * std::max(0.0f, std::sin(clock_ * 6.0f - 0.9f * static_cast<float>(i)))));
+}
+
 void Detail::draw_streams(hui::gfx::DrawList &list) const
 {
     draw_pickers(list);
@@ -516,7 +537,9 @@ void Detail::draw_streams(hui::gfx::DrawList &list) const
             text(list, env_.fonts.semibold, env_.fonts.semibold.font->fit(s.tags, 20.0f, room), x, r.y + 106.0f, 20.0f,
                  focused ? theme::ink : palette_.light);
         text(list, env_.fonts.semibold, s.size, right, r.y + 54.0f, 26.0f, theme::ink, Align::right);
-        if (!s.seeds.empty())
+        if (!s.source.empty())
+            draw_source(list, s, right, r.y + 82.0f);
+        else if (!s.seeds.empty())
             text(list, env_.fonts.regular, s.seeds, right, r.y + 88.0f, 21.0f, theme::ink_3, Align::right);
         list.pop_opacity();
     }

@@ -122,6 +122,13 @@ struct Stream
     std::string tags;       // "HDR10  ·  Dolby Atmos"
     std::string size;       // "18.4 GB"
     std::string seeds;      // "142 seeds", empty for direct links
+    std::string source;     // where a Usenet stream is from: "NZBgeek", "Easynews", "Usenet"
+    enum class Test
+    {
+        none,
+        testing,
+        there,
+    } test = Test::none;    // whether the Usenet provider has it
 };
 
 struct DetailContent
