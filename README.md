@@ -253,7 +253,7 @@ your sign-in should carry over; if it doesn't, sign in again.
 | | D-pad, ✕ | move between the buttons on screen, press one (pause / play when they are hidden) |
 | | D-pad down | hide the buttons |
 | Player menus | D-pad up / down, ✕ | move, choose |
-| | D-pad left / right | change subtitle size or timing; ✕ on timing sets it back to zero |
+| | D-pad right / left | from the subtitles to their size and timing, and back |
 | | L1 / R1 | a page up / down |
 | | ○, or △ / □ again | close |
 | Player | ○ | stop, or cancel the jump while moving through the film |

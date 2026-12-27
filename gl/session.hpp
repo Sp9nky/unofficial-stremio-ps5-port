@@ -383,7 +383,7 @@ class Session
     void watch_show_info();
     void watch_build_menu();
     void watch_menu_confirm();
-    void watch_menu_adjust(int setting, int step);
+    void watch_menu_side(int row);
     void watch_press(int button);
     void watch_scrub(double seconds);
     void watch_scrub_stick(const hui::InputFrame &input);

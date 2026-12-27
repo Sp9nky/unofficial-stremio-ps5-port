@@ -1219,13 +1219,12 @@ void Session::watch_input(const hui::InputFrame &in)
 
     if (playing.menu)
     {
-        const int setting = menu_setting(playing, playing.menu_row);
         if (in.nav == Direction::up)
             menu_move(playing, -1);
         else if (in.nav == Direction::down)
             menu_move(playing, 1);
         else if (in.nav == Direction::left || in.nav == Direction::right)
-            watch_menu_adjust(setting, in.nav == Direction::right ? 1 : -1);
+            menu_to_side(playing, in.nav == Direction::right);
         else if (in.is_pressed(Action::page_prev))
             menu_move(playing, -7);
         else if (in.is_pressed(Action::page_next))
@@ -1337,11 +1336,9 @@ void Session::watch_scrub_stick(const hui::InputFrame &in)
 
 void Session::watch_menu_confirm()
 {
-    const int row = playing.menu_row, setting = menu_setting(playing, row);
-    if (setting == kSetSize)
-        watch_menu_adjust(kSetSize, playing.sub_size == 2 ? -2 : 1);
-    else if (setting == kSetTiming)
-        w_sub_delay_ = 0;
+    const int row = playing.menu_row;
+    if (playing.menu_side)
+        watch_menu_side(playing.menu_side_row);
     else if (playing.menu_column == kTabSubtitles)
         watch_select_sub(row - 1);
     else
@@ -1353,18 +1350,17 @@ void Session::watch_menu_confirm()
     }
 }
 
-void Session::watch_menu_adjust(int setting, int step)
+void Session::watch_menu_side(int row)
 {
-    if (setting == kSetTiming)
-        w_sub_delay_ += 0.25 * step;
-    else if (setting == kSetSize)
+    if (row == kSideReset)
+        w_sub_delay_ = 0;
+    else if (row >= kSideEarlier)
+        w_sub_delay_ += row == kSideLater ? 0.25 : -0.25;
+    else
     {
         static const char *sizes[] = {"sub-s", "sub-m", "sub-l"};
-        const int size = std::clamp(playing.sub_size + step, 0, 2);
-        if (size == playing.sub_size)
-            return;
-        playing.sub_size = size;
-        prefs_.sub_size = sizes[size];
+        playing.sub_size = row;
+        prefs_.sub_size = sizes[row];
         save_prefs();
         refresh_settings();
     }

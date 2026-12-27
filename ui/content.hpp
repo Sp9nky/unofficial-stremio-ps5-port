@@ -166,6 +166,8 @@ struct PlayerState
     int subtitle_active = 0;
     int menu_column = 0;    // whose menu it is (PlayerTab)
     int menu_row = 0;
+    bool menu_side = false; // the cursor is in the column beside the subtitles
+    int menu_side_row = 0;  // MenuSide
     std::string stats;           // "H264 1920x800 (hardware) · 24 fps · buffered 12.0s · dropped 0 of 450"
     int sub_size = 1;            // 0 small, 1 medium, 2 large
     std::string subtitle_delay;  // "+0.25 s"

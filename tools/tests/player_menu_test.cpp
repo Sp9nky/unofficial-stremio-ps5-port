@@ -32,24 +32,35 @@ int main()
         focus_move(s, -1);
     assert(s.focus == kButtonRestart);
 
-    // Subtitles: opens on the one in use; size and timing follow the list, and up from the top reaches them.
+    // Subtitles: opens on the one in use; size and timing are one press to the right of any of them.
     menu_open(s, kTabSubtitles);
-    assert(s.menu && s.focus == kButtonSubtitles && s.menu_row == 2 && menu_setting(s, 2) == kSetNone);
-    menu_move(s, 1);
-    assert(menu_setting(s, s.menu_row) == kSetSize);
-    menu_move(s, 1);
-    assert(menu_setting(s, s.menu_row) == kSetTiming);
-    menu_move(s, 1);
+    assert(s.menu && s.focus == kButtonSubtitles && s.menu_row == 2 && !s.menu_side);
+    menu_move(s, 1); // wraps
     assert(s.menu_row == 0);
     menu_move(s, -1);
-    assert(menu_setting(s, s.menu_row) == kSetTiming);
+    assert(s.menu_row == 2);
     menu_move(s, -7);
     assert(s.menu_row == 0);
     menu_move(s, 7);
-    assert(s.menu_row == 4);
+    assert(s.menu_row == 2);
+    menu_to_side(s, true);
+    assert(s.menu_side && s.menu_side_row == kSideMedium);
+    menu_move(s, 1);
+    menu_move(s, 1);
+    menu_to_side(s, true); // already there: stays put
+    assert(s.menu_side_row == kSideEarlier && s.menu_row == 2);
+    menu_move(s, 7);
+    assert(s.menu_side_row == kSideReset);
+    menu_to_side(s, false);
+    assert(!s.menu_side && s.menu_row == 2);
+    menu_to_side(s, true);
+    menu_open(s, kTabSubtitles); // opens on the list again
+    assert(!s.menu_side);
 
     menu_open(s, kTabAudio);
-    assert(s.focus == kButtonAudio && s.menu_row == 1 && menu_count(s) == 2);
+    assert(s.focus == kButtonAudio && s.menu_row == 1);
+    menu_to_side(s, true); // sound has nothing beside it
+    assert(!s.menu_side);
     menu_toggle(s, kTabSubtitles); // the other button switches
     assert(s.menu && s.menu_column == kTabSubtitles && s.menu_row == 2);
     menu_toggle(s, kTabSubtitles); // its own closes
@@ -59,7 +70,7 @@ int main()
     // The list got shorter, or is empty.
     s.menu_row = 9;
     menu_move(s, 0);
-    assert(s.menu_row == 4);
+    assert(s.menu_row == 2);
     s.audio_tracks.clear();
     menu_open(s, kTabAudio);
     menu_move(s, 1);

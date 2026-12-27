@@ -30,12 +30,16 @@ enum PlayerTab
     kTabSubtitles
 };
 
-// Rows under the subtitles that are changed with left and right.
-enum MenuSetting
+// The column beside the subtitles; the first three are PlayerState::sub_size.
+enum MenuSide
 {
-    kSetNone = -1, // a track
-    kSetSize,
-    kSetTiming
+    kSideSmall,
+    kSideMedium,
+    kSideLarge,
+    kSideEarlier,
+    kSideLater,
+    kSideReset,
+    kSideCount
 };
 
 inline void focus_move(PlayerState &s, int step)
@@ -51,26 +55,27 @@ inline int menu_tracks(const PlayerState &s)
     return static_cast<int>(s.menu_column == kTabAudio ? s.audio_tracks.size() : s.subtitle_tracks.size());
 }
 
-inline int menu_count(const PlayerState &s)
-{
-    return menu_tracks(s) + (s.menu_column == kTabSubtitles ? 2 : 0);
-}
-
-inline int menu_setting(const PlayerState &s, int row)
-{
-    return row < menu_tracks(s) ? kSetNone : row - menu_tracks(s);
-}
-
-// One step wraps, so size and timing are one press up from the top of a long list; a page stops at the ends.
+// One step wraps around, a page stops at the ends.
 inline void menu_move(PlayerState &s, int step)
 {
-    const int last = std::max(0, menu_count(s) - 1);
-    if (step == -1 && s.menu_row == 0)
-        s.menu_row = last;
-    else if (step == 1 && s.menu_row >= last)
-        s.menu_row = 0;
+    int &row = s.menu_side ? s.menu_side_row : s.menu_row;
+    const int last = std::max(0, (s.menu_side ? kSideCount : menu_tracks(s)) - 1);
+    if (step == -1 && row == 0)
+        row = last;
+    else if (step == 1 && row >= last)
+        row = 0;
     else
-        s.menu_row = std::clamp(s.menu_row + step, 0, last);
+        row = std::clamp(row + step, 0, last);
+}
+
+// Right goes from any subtitle to size and timing, left back to the same subtitle.
+inline void menu_to_side(PlayerState &s, bool side)
+{
+    if (side == s.menu_side || s.menu_column != kTabSubtitles)
+        return;
+    s.menu_side = side;
+    if (side)
+        s.menu_side_row = s.sub_size;
 }
 
 // Opens on the track in use, so its neighbour is one press away.
@@ -78,6 +83,7 @@ inline void menu_open(PlayerState &s, int tab)
 {
     s.menu = true;
     s.menu_column = tab;
+    s.menu_side = false;
     s.focus = kButtonAudio + tab;
     s.menu_row = tab == kTabAudio ? s.audio_active : s.subtitle_active;
     menu_move(s, 0);
