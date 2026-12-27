@@ -6,6 +6,9 @@ on:
       tag:
         description: Release tag to announce (pings @everyone)
         required: true
+      message_id:
+        description: Message to rewrite instead of posting a new one (optional)
+        required: false
 
 permissions:
   contents: read
@@ -20,7 +23,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag }}
+          MESSAGE_ID: ${{ inputs.message_id }}
         run: |
           release=$(gh api "repos/$REPO/releases/tags/$TAG")
-          jq '{content: "@everyone **New update: \(.tag_name)**\n\n\((.body // "")[0:1700])\n\n\(.html_url)", allowed_mentions: {parse: ["everyone"]}}' <<<"$release" |
-          curl --fail -sS -H "Content-Type: application/json" -d @- "$WEBHOOK"
+          jq '{content: "@everyone **New update: \(.tag_name)**\n<\(.html_url)>", allowed_mentions: {parse: ["everyone"]}}' <<<"$release" > message.json
+          method=POST
+          target="$WEBHOOK"
+          if [ -n "$MESSAGE_ID" ]; then
+            method=PATCH
+            target="$WEBHOOK/messages/$MESSAGE_ID"
+          fi
+          curl --fail -sS -X "$method" -H "Content-Type: application/json" -d @message.json "$target"
