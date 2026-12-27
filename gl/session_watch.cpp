@@ -735,6 +735,7 @@ void Session::watch_update()
         dlog("player: %s", playing.stats.c_str());
     }
     playing.has_next = !next_episode_id().empty();
+    playing.series = playing.has_next || w_item_.type == "series";
     playing.controls = now < w_info_until_ || playing.paused || playing.menu || playing.scrub >= 0;
     if (playing.menu && w_menu_dirty_)
         watch_build_menu();

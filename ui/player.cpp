@@ -230,7 +230,8 @@ void PlayerUi::draw_button(hui::gfx::DrawList &list, int button) const
 {
     static const float kX[kButtonCount] = {776.0f, 862.0f, 960.0f, 1058.0f, 1144.0f, 1682.0f, 1776.0f};
     const bool on = state.focus == button;
-    const float x = kX[button], y = kButtonsY, r = button == kButtonPlay ? 42.0f : 34.0f;
+    // A film has no next episode to balance "start over", which goes to the left corner instead.
+    const float x = button == kButtonRestart && !state.series ? 144.0f : kX[button], y = kButtonsY, r = button == kButtonPlay ? 42.0f : 34.0f;
     const Color ink = on ? theme::ground : theme::ink, back = on ? Color::rgb(0xffffff) : Color::rgb(0x35323f, 0.9f);
     list.circle(x, y, on ? r * (0.86f + 0.14f * focus_.value) : r, back);
     list.push_transform(0.78f, x, y, 0.0f, 0.0f); // the icons are drawn for a radius of 44
@@ -357,7 +358,8 @@ void PlayerUi::draw_controls(hui::gfx::DrawList &list, float amount) const
     if (!state.menu) // there L1 and R1 page through the list
     {
         const hui::ui::GlyphStyle glyphs = hui::ui::GlyphStyle::dark();
-        const float size = 36.0f, l1 = 722.0f - hui::ui::button_width(hui::ui::Button::l1, size), r1 = 1198.0f;
+        const float size = 36.0f, closer = state.series ? 0.0f : 86.0f;
+        const float l1 = 722.0f + closer - hui::ui::button_width(hui::ui::Button::l1, size), r1 = 1198.0f - closer;
         hui::ui::draw_button(list, env_.fonts, glyphs, hui::ui::Button::l1, l1, kButtonsY, size);
         text(list, env_.fonts.regular, "1 min", l1 - 12.0f, kButtonsY + 7.0f, 21.0f, theme::ink_2, Align::right);
         hui::ui::draw_button(list, env_.fonts, glyphs, hui::ui::Button::r1, r1, kButtonsY, size);
