@@ -101,7 +101,9 @@ bool Session::init(const std::string &base_dir, const std::string &data_dir, hui
     make_dirs(data_dir_);
     log_open(data_dir_ + "/log.txt");
     http_init(base_dir_ + "/ca-bundle.crt");
+    Player::prepare();
     g_tasks.start(6);
+    g_tasks_now.start_on_demand(8);
     boot_start_ = now_seconds();
     tex_.init(data_dir_ + "/art", renderer_, 6);
     // The built-in torrent engine's rolling cache: 6 GB of memory, or as much as is free.
@@ -133,6 +135,7 @@ void Session::shutdown()
     player_.close();
     bt::Engine::get().shutdown();
     g_tasks.stop();
+    g_tasks_now.stop();
     tex_.shutdown();
     save_progress();
 }
@@ -832,6 +835,7 @@ void Session::update(float dt, const Cursor &cursor)
 {
     (void)dt;
     g_tasks.drain();
+    g_tasks_now.drain();
     const double now = now_seconds();
     // While the first screen is being got ready, more pictures go up to the GPU each frame.
     const bool arrived = tex_.pump(boot_done_ ? 3 : 12);

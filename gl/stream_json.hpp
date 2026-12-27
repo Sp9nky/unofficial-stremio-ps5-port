@@ -18,6 +18,11 @@ inline json stream_to_json(const ::Stream &s)
     j["info_hash"] = s.info_hash;
     j["file_idx"] = s.file_idx;
     j["sources"] = s.sources;
+    if (s.usenet())
+    {
+        j["nzb_url"] = s.nzb_url;
+        j["nzb_servers"] = s.nzb_servers;
+    }
     j["title"] = s.title;
     if (s.client_resolve.present)
     {
@@ -57,6 +62,8 @@ inline ::Stream stream_from_json(const json &j)
                     out.push_back(v.get<std::string>());
     };
     strings("sources", s.sources);
+    s.nzb_url = jstr(j, "nzb_url");
+    strings("nzb_servers", s.nzb_servers);
     s.title = jstr(j, "title");
     if (j.contains("client_resolve") && j["client_resolve"].is_object())
     {

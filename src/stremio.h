@@ -88,12 +88,15 @@ struct Stream {
 	std::string info_hash;          // torrent
 	int file_idx = -1;
 	std::vector<std::string> sources;
+	std::string nzb_url;                   // Usenet: the NZB file, with the providers to get the articles from
+	std::vector<std::string> nzb_servers;  // "nntps://user:pass@host:563/connections"
 	std::string filename;
 	std::vector<std::string> file_must_include;  // regexes the played file's path must match (no fileIdx)
 	std::string binge_group;
 	bool not_web_ready = false;
 	std::vector<std::string> request_headers;  // behaviorHints.proxyHeaders.request
-	bool playable() const { return !url.empty() || !info_hash.empty() || client_resolve.present; }
+	bool usenet() const { return url.empty() && info_hash.empty() && !nzb_url.empty() && !nzb_servers.empty(); }
+	bool playable() const { return !url.empty() || !info_hash.empty() || client_resolve.present || usenet(); }
 };
 
 std::vector<Stream> parse_streams(const json& j, const std::string& addon_name);

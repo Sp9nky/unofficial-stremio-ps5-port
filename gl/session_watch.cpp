@@ -12,6 +12,7 @@
 #include "http.h"
 #include "torrent/engine.h"
 #include "torrent/torrent_stream.h"
+#include "usenet/usenet_stream.h"
 
 #include <algorithm>
 #include <chrono>
@@ -144,7 +145,8 @@ void Session::play_stream(const ::Stream &st)
     const debrid::Credentials debrid_keys = debrid_creds();
     const debrid::Service debrid_service = debrid::service_for(st, debrid_keys, debrid_season, debrid_episode);
     const bool debrid_play = debrid_service != debrid::Service::none;
-    if (st.url.empty() && st.info_hash.empty() && !debrid_play)
+    const bool usenet = !debrid_play && st.usenet();
+    if (st.url.empty() && st.info_hash.empty() && !debrid_play && !usenet)
     {
         refuse("Connect Real-Debrid or Torbox in Settings to play this stream.");
         return;
@@ -227,6 +229,11 @@ void Session::play_stream(const ::Stream &st)
     launch.stages = {"Finding sources", "Connecting to peers", "Filling the buffer", "Starting"};
     if (debrid_play)
         launch.stages[1] = std::string("Getting the link from ") + debrid::service_name(debrid_service);
+    if (usenet)
+    {
+        launch.stages[0] = "Finding the video on Usenet";
+        launch.stages[1] = "Opening the video";
+    }
     launch.stage = 0;
     launch.progress = -1.0f;
     launch_goal_ = 0.0f;
@@ -239,6 +246,7 @@ void Session::play_stream(const ::Stream &st)
     launch.torrent = torrent;
     launch.hash = st.info_hash;
     launch_open = true;
+    detail_test_stop(); // the connections and threads are for the video now
     cue(hui::audio::Cue::launch);
     watching = true;
     playing = PlayerState();
@@ -262,9 +270,17 @@ void Session::play_stream(const ::Stream &st)
     auto cancel = std::make_shared<std::atomic<bool>>(false);
     launch_cancel_ = cancel;
     const ::Stream s = st;
-    bg<Res>(
-        [s, srv, torrent, builtin, season, episode, cancel, debrid_play, debrid_keys, debrid_service]() {
+    bg_now<Res>(
+        [s, srv, torrent, builtin, usenet, season, episode, cancel, debrid_play, debrid_keys, debrid_service]() {
             Res r;
+            if (usenet)
+            {
+                std::string err;
+                r.url = UsenetStream::open(s.nzb_url, s.nzb_servers, season, episode, s.file_must_include, cancel.get(), &err);
+                if (r.url.empty())
+                    r.error = err == "cancelled" ? err : "Can't play this from Usenet: " + err + ".";
+                return r;
+            }
             std::string media = s.url;
             if (!s.url.empty())
                 r.headers = s.request_headers;
@@ -405,9 +421,14 @@ void Session::play_stream(const ::Stream &st)
         },
         [this, gen, start, title, subtitle, srv, s, builtin](Res &r) {
             if (gen != w_gen_ || !launch_open)
+            {
+                UsenetStream::discard(r.url); // left while it was opening
                 return;
+            }
             if (!r.error.empty())
             {
+                if (s.usenet() && r.error.find("no longer on Usenet") != std::string::npos)
+                    d_tested_[s.nzb_url] = Tested::gone;
                 watch_stop(false);
                 if (r.error != "cancelled")
                     say(r.error, 8.0, true);
@@ -969,6 +990,8 @@ void Session::watch_stop(bool ended)
     changed_ |= kDetail;
     refresh_board();
     refresh_library();
+    if (d_open_ && !autoplay_pending_ && !d_sources_.empty())
+        detail_refresh_streams(); // what was found out about the streams, and the tests go on
 }
 
 void Session::watch_save_progress(bool final, bool force_finished)

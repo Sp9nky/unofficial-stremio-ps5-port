@@ -1,6 +1,7 @@
 #include "player.h"
 
 extern "C" {
+#include <system_error>
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/channel_layout.h>
@@ -24,6 +25,7 @@ extern "C" {
 #include "stremio.h"
 #include "torrent/engine.h"
 #include "torrent/torrent_stream.h"
+#include "usenet/usenet_stream.h"
 #include "util.h"
 
 static const int kOutRate = 48000;
@@ -141,6 +143,8 @@ int Player::PacketQueue::serial() const {
 // ---------------------------------------------------------------------------
 // Lifecycle
 
+static const char* const kNoThreads = "The console has no threads left for the player. Close Stremio and open it again.";
+
 Player::~Player() { close(); }
 
 void Player::open(const Options& opts) {
@@ -185,7 +189,11 @@ void Player::open(const Options& opts) {
 	aq_.reset();
 	state_ = State::Opening;
 	open_started_ = now_seconds();
-	demux_ = std::thread([this] { demux_thread(); });
+	try {
+		demux_ = std::thread([this] { demux_thread(); });
+	} catch (const std::system_error&) {
+		fail(kNoThreads);
+	}
 }
 
 void Player::close() {
@@ -266,6 +274,7 @@ void Player::demux_thread() {
 	demux_run();
 	// The input is closed by now; the network stream behind it goes last.
 	if (TorrentStream::is_ours(main_pb_)) TorrentStream::close_avio(&main_pb_);
+	else if (UsenetStream::is_ours(main_pb_)) UsenetStream::close_avio(&main_pb_);
 	else if (main_pb_) NetStream::close_avio(&main_pb_);
 }
 
@@ -302,11 +311,13 @@ void Player::demux_run() {
 	NetStream::install(fmt_, &io_hooks_);
 	dlog("player: opening %s", opts_.url.c_str());
 	bool torrent = TorrentStream::is_url(opts_.url);
-	if (torrent || starts_with(opts_.url, "http://") || starts_with(opts_.url, "https://")) {
+	bool usenet = UsenetStream::is_url(opts_.url);
+	if (torrent || usenet || starts_with(opts_.url, "http://") || starts_with(opts_.url, "https://")) {
 		std::string err;
-		// A torrent from the built-in engine, or HTTP(S) through libcurl.
+		// A torrent from the built-in engine, a video on Usenet, or HTTP(S) through libcurl.
 		main_pb_ = torrent ? TorrentStream::open_avio(opts_.url, &abort_, &err)
-		                   : NetStream::open_avio(opts_.url, opts_.headers, &abort_, &err, opts_.parallel);
+		           : usenet ? UsenetStream::open_avio(opts_.url, &abort_, &err)
+		                    : NetStream::open_avio(opts_.url, opts_.headers, &abort_, &err, opts_.parallel);
 		if (!main_pb_) {
 			avformat_free_context(fmt_);
 			fmt_ = nullptr;
@@ -321,7 +332,9 @@ void Player::demux_run() {
 		// the part the server has least of, so it could take minutes before
 		// the first frame. Start from the beginning instead, without them;
 		// the first seek opens the file again with the index (see seek()).
-		std::string magic = torrent ? TorrentStream::of(main_pb_)->peek(4) : NetStream::of(main_pb_)->peek(4);
+		std::string magic = torrent ? TorrentStream::of(main_pb_)->peek(4)
+		                    : usenet ? UsenetStream::of(main_pb_)->peek(4)
+		                             : NetStream::of(main_pb_)->peek(4);
 		if (opts_.start <= 0 && magic == "\x1A\x45\xDF\xA3") {
 			main_pb_->seekable = 0;
 			quick_ = true;
@@ -466,12 +479,19 @@ void Player::demux_run() {
 	state_ = State::Playing;
 	apply_run_state();
 
-	if (vs >= 0) video_ = std::thread([this] { video_thread(); });
-	if (as >= 0 && pcm_.is_open()) audio_ = std::thread([this] { audio_thread(); });
+	bool started = true;
+	try {
+		if (vs >= 0) video_ = std::thread([this] { video_thread(); });
+		if (as >= 0 && pcm_.is_open()) audio_ = std::thread([this] { audio_thread(); });
+		dlog("player: started, %d threads in the app", threads_running());
+	} catch (const std::system_error&) {
+		started = false;
+		fail(kNoThreads);
+	}
 
 	AVPacket* pkt = av_packet_alloc();
 	int errors = 0;
-	while (!abort_) {
+	while (started && !abort_) {
 		double target = -1;
 		{
 			std::lock_guard<std::mutex> lock(seek_m_);
@@ -511,6 +531,7 @@ void Player::demux_run() {
 			std::string why;
 			if (NetStream* ns = main_pb_ ? NetStream::of(main_pb_) : nullptr) why = ns->failure();
 			if (TorrentStream* ts = main_pb_ ? TorrentStream::of(main_pb_) : nullptr) why = ts->failure();
+			if (UsenetStream* us = main_pb_ ? UsenetStream::of(main_pb_) : nullptr) why = us->failure();
 			if (!why.empty()) {
 				fail("The stream stopped (" + why + ")");
 				break;
@@ -813,12 +834,12 @@ public:
 	}
 	// fn(first_row, end_row) over [0, rows), split between the threads.
 	void run(int rows, const std::function<void(int, int)>& fn) {
-		const int parts = kThreads + 1;
+		const int parts = threads_ + 1;
 		std::unique_lock<std::mutex> lock(m_);
 		fn_ = &fn;
 		rows_ = rows;
 		parts_ = parts;
-		pending_ = kThreads;
+		pending_ = threads_;
 		gen_++;
 		cv_.notify_all();
 		lock.unlock();
@@ -830,8 +851,16 @@ public:
 
 private:
 	static const int kThreads = 3;
+	int threads_ = 0;
 	RowPool() {
-		for (int i = 0; i < kThreads; i++) std::thread([this, i] { loop(i + 1); }).detach();
+		try {
+			for (int i = 0; i < kThreads; i++) {
+				std::thread([this, i] { loop(i + 1); }).detach();
+				threads_++;
+			}
+		} catch (const std::system_error&) {
+			dlog("player: %d of %d threads to convert pictures (%d in the app)", threads_, kThreads, threads_running());
+		}
 	}
 	void loop(int part) {
 		int seen = 0;
@@ -855,6 +884,8 @@ private:
 };
 
 }  // namespace
+
+void Player::prepare() { RowPool::get(); }
 
 // A picture to the RGBA frame with the right colours (yuv_convert.h), at the
 // same size or exactly half (4K to the 1080p screen), on four threads.
@@ -920,7 +951,8 @@ void Player::planes_from_av(const AVFrame* fr, Frame& f) {
 
 // A hardware picture: two planes (Y, then interleaved UV), 8 or 16-bit samples.
 void Player::hw_to_rgba(const HwDecoder::Picture& pic, Frame& f) {
-	if (pic.ten_bit && hw_shift_ < 0) {
+	const bool first = pic.ten_bit && hw_shift_ < 0;
+	if (first) {
 		// 10-bit samples sit either in the low or the high bits of each
 		// 16-bit word; look at a few to tell.
 		int max = 0;
@@ -931,8 +963,11 @@ void Player::hw_to_rgba(const HwDecoder::Picture& pic, Frame& f) {
 		hw_shift_ = max > 1023 ? 6 : 0;
 		dlog("player: 10-bit pictures, samples in the %s bits", hw_shift_ ? "high" : "low");
 	}
-	if (hdr_output_ && hdr_gpu_ && hdr_capable() && pic.ten_bit) {
+	const bool to_gpu = hdr_output_ && hdr_gpu_ && hdr_capable() && pic.ten_bit;
+	if (first) dlog("player: %dx%d, pitch %d, to %dx%d by the %s", pic.width, pic.height, pic.pitch, f.w, f.h, to_gpu ? "GPU as HDR" : "GPU or the processor");
+	if (to_gpu) {
 		planes_from_hw(pic, f, hw_shift_ == 6);
+		if (first) dlog("player: first picture copied, %zu bytes", f.pixels.size());
 		return;
 	}
 	if (pic.ten_bit && sdr10_gpu() && (pic.width & 1) == 0 && (pic.height & 1) == 0) {

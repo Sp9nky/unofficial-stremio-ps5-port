@@ -75,6 +75,7 @@ class Detail
     void draw_info(hui::gfx::DrawList &list) const;
     void draw_episodes(hui::gfx::DrawList &list) const;
     void draw_streams(hui::gfx::DrawList &list) const;
+    void draw_source(hui::gfx::DrawList &list, const Stream &s, float right, float cy) const;
     void draw_pickers(hui::gfx::DrawList &list) const;
     void draw_menu(hui::gfx::DrawList &list) const;
     void draw_hints_row(hui::gfx::DrawList &list) const;

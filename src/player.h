@@ -52,6 +52,7 @@ public:
 
 	~Player();
 
+	static void prepare();  // at the start of the app, while there are threads to be had
 	void open(const Options& opts);
 	void close();
 

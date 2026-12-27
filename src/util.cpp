@@ -702,3 +702,10 @@ const json& jobj(const json& j, const char* key) {
 	if (it == j.end()) return null_json;
 	return *it;
 }
+
+#ifdef PLATFORM_PS5
+extern "C" int app_threads(void);
+int threads_running() { return app_threads(); }
+#else
+int threads_running() { return -1; }
+#endif

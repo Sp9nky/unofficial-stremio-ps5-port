@@ -251,6 +251,9 @@ std::vector<Stream> parse_streams(const json& j, const std::string& addon_name) 
 		st.info_hash = lower(jstr(s, "infoHash"));
 		st.file_idx = int(jnum(s, "fileIdx", -1));
 		st.sources = str_array(jobj(s, "sources"));
+		st.nzb_url = jstr(s, "nzbUrl");
+		if (!starts_with(st.nzb_url, "http://") && !starts_with(st.nzb_url, "https://")) st.nzb_url.clear();
+		st.nzb_servers = str_array(jobj(s, "servers"));
 		st.file_must_include = str_array(jobj(s, "fileMustInclude"));
 		const json& bh = jobj(s, "behaviorHints");
 		st.filename = jstr(bh, "filename");

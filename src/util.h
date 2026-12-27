@@ -13,6 +13,8 @@ void log_open(const std::string& path);
 // Web addresses are cut to their site: an addon's or a debrid service's carry the person's own key, and logs get shared.
 void dlog(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 std::string hide_addresses(const std::string& text);
+// How many threads the app has on the PS5, which refuses them at some point; -1 elsewhere.
+int threads_running();
 
 // Strings
 std::string trim(const std::string& s);
