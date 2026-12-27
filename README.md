@@ -398,6 +398,14 @@ tools/        preview/ (renders the screens on a PC), make_icons.sh (icons from
 - A Stremio streaming server is optional: set one in Settings if you prefer it
   for torrents. Once it is set, torrents play through it.
 
+## Contributors
+
+Thank you to everyone who helps to make this app better:
+
+- [CandyIsaChad](https://github.com/CandyIsaChad): found and fixed the videos that froze at their end (1.5.1)
+- [Keytachi](https://github.com/Keytachi): the idea of showing one add-on's streams at a time, with a working
+  version of it, which became the add-on picker (1.5)
+
 ## Credits and licenses
 
 Licensed under the [GNU GPL v3.0](LICENSE). This app stands on the work of many
