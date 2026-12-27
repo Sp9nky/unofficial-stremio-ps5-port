@@ -81,6 +81,7 @@ int main()
     check(!pick_release(nlohmann::json{{"message", "rate limited"}}, asset).found, "an error answer: nothing to offer");
     check(sx::version_newer("1.3", "1.3-beta") && !sx::version_newer("1.3-beta", "1.3"), "a beta is offered the finished version");
     check(!sx::version_newer("1.2", "1.3-beta") && sx::version_newer("1.4", "1.3"), "older releases are not offered, newer are");
+    check(sx::version_newer("1.3.1", "1.3") && !sx::version_newer("1.3", "1.3.1") && sx::version_newer("1.4", "1.3.1"), "1.3.1 sits between 1.3 and 1.4");
 
     std::puts("-- what can be updated");
     check(says(sxu::update_blocker(home, title), "way you installed it"), "nothing there: a .pkg or unknown install");

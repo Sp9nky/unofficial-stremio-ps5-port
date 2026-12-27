@@ -11,6 +11,8 @@
 > **https://discord.gg/fJzFmvFqVf**
 
 > [!IMPORTANT]
+> **Version 1.3.1 has a redesigned player.** See [What's new in 1.3.1](#whats-new-in-131).
+>
 > **Version 1.3 changes how the app is installed and updated:** releases now ship a
 > `.zip` of the app folder. See [What's new in 1.3](#whats-new-in-13).
 >
@@ -65,6 +67,19 @@ watch it, all with the DualSense.
 </table>
 
 The titles and artwork in these pictures are invented (made by `tools/preview`).
+
+## What's new in 1.3.1
+
+- **The player is redesigned.** A row of round buttons under the timeline: start over, back
+  and forward 10 seconds, pause, next episode, sound and subtitles.
+- **Move through a video with the left stick.** A flick is 10 seconds, holding it goes faster
+  and faster, and letting go jumps there. L1 and R1 still jump one minute.
+- **△ opens the sound menu, □ the subtitle menu.** Subtitle size and timing are beside the
+  list, one press to the right.
+- **Changed buttons:** D-pad left and right now move between the buttons, L2 and R2 no longer
+  change the subtitle timing, and L3 no longer goes back to the start.
+- **Only a `.zip` from now on.** On 1.3, update from inside the app. On 1.2 or older, update
+  to 1.3 first: older versions can only install an `.ffpfsc`, and 1.3 is the last one with it.
 
 ## What's new in 1.3
 
