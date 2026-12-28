@@ -1170,7 +1170,8 @@ bool Session::library_set_watched_bit(json &state, const std::string &video_id, 
     if (!d_meta_loaded_ || d_meta_.videos.empty() || d_meta_.id != w_item_.id || video_id.empty())
         return false;
     const auto ids = watched::sorted_ids(d_meta_.videos);
-    watched::Bits bits = watched::construct(state.value("watched", std::string()), ids);
+    // Null in a new entry (library_ensure) and in the account's: json::value() throws on that.
+    watched::Bits bits = watched::construct(jstr(state, "watched"), ids);
     if (!bits.set_video(video_id, on))
         return false;
     state["watched"] = bits.to_string();
