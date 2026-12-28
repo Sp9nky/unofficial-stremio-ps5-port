@@ -185,6 +185,8 @@ void PlayerUi::update(float dt)
     menu_scroll_.update(dt, 22.0f);
     paused_.target = state.paused ? 1.0f : 0.0f;
     paused_.update(dt, 20.0f);
+    if (state.buffering >= 0)
+        buffered_percent_ = state.buffering; // stays while the circle fades out
     buffering_.target = state.buffering >= 0 ? 1.0f : 0.0f;
     buffering_.update(dt, 14.0f);
 }
@@ -385,7 +387,7 @@ void PlayerUi::draw_buffering(hui::gfx::DrawList &list, float amount) const
     list.ring(cx, cy, 52.0f, 7.0f, Color::rgb(0xffffff, 0.18f));
     list.arc(cx, cy, 55.0f, 8.0f, clock_ * 5.2f, 1.7f, theme::accent_soft);
     char label[48];
-    std::snprintf(label, sizeof(label), "Buffering  %d%%", state.buffering);
+    std::snprintf(label, sizeof(label), "Buffering  %d%%", buffered_percent_);
     text(list, env_.fonts.semibold, label, cx, cy + 128.0f, 36.0f, theme::ink, Align::center);
     if (!state.net.empty())
         text(list, env_.fonts.regular, state.net, cx, cy + 172.0f, 26.0f, theme::ink_2, Align::center);

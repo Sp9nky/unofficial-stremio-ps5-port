@@ -367,7 +367,7 @@ void Shell::route_search(const hui::InputFrame &input, float dt)
         go_page(page_);
         return;
     }
-    if (input.is_pressed(Action::north) || input.is_pressed(Action::menu))
+    if (input.is_pressed(Action::north))
     {
         s_.begin_search();
         return;
@@ -455,8 +455,8 @@ void Shell::route_page(const hui::InputFrame &input, float dt)
         go_page(0);
         return;
     }
-    // Triangle or Options: search, from every page.
-    if (!on_rail && (input.is_pressed(Action::north) || input.is_pressed(Action::menu)))
+    // Triangle: search, from every page, also with the left menu under the cursor.
+    if (input.is_pressed(Action::north))
     {
         s_.begin_search();
         return;

@@ -53,7 +53,7 @@ public:
 	~Player();
 
 	static void prepare();  // at the start of the app, while there are threads to be had
-	void open(const Options& opts);
+	void open(const Options& opts, bool same_file = false);  // same_file: again, for a seek: its length is known
 	void close();
 
 	State state() const { return state_.load(); }

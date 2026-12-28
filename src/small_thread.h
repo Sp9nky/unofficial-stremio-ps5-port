@@ -1,5 +1,6 @@
 // A thread for work that only waits for the network. Every other thread gets an 8 MB stack on the console
-// (native/posix_fixes.c), which decoders need and these do not, and what it has for stacks and threads is limited.
+// (native/posix_fixes.c), which decoders need and these do not. What it has for stacks is about 170 MB, and it never gets
+// one back: a stack is only used again by a thread of the same size. When none is left, no video starts any more.
 #pragma once
 
 #include <pthread.h>
@@ -28,7 +29,12 @@ public:
 		joinable_ = true;
 	}
 	SmallThread(SmallThread&& o) noexcept : t_(o.t_), joinable_(std::exchange(o.joinable_, false)) {}
-	SmallThread& operator=(SmallThread&&) = delete;
+	SmallThread& operator=(SmallThread&& o) noexcept {
+		if (joinable_) std::terminate();
+		t_ = o.t_;
+		joinable_ = std::exchange(o.joinable_, false);
+		return *this;
+	}
 	~SmallThread() {
 		if (joinable_) std::terminate();
 	}

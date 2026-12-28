@@ -13,7 +13,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
-#include <thread>
+#include "small_thread.h"
 #include <vector>
 
 #include "torrent/piece_memory.h"
@@ -95,7 +95,7 @@ private:
 	std::string final_url_;  // after redirects, so each chunk goes straight there
 	void* cur_curl_ = nullptr;  // the single download's handle (for its final URL)
 	std::vector<Chunk> chunks_;
-	std::vector<std::thread> workers_;
+	std::vector<SmallThread> workers_;
 	int64_t window_base_ = 0;  // first chunk of the window
 	int64_t par_bytes_ = 0;
 	double par_started_ = 0;
@@ -110,7 +110,7 @@ private:
 
 	std::mutex m_;
 	std::condition_variable cv_;
-	std::thread thread_;
+	SmallThread thread_;
 	bool stop_ = false;
 
 	// Requests to the download thread: (re)start at req_pos_ when gen_ moves.

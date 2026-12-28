@@ -1118,7 +1118,7 @@ void Session::library_time_changed(bool force)
         s["timesWatched"] = static_cast<int>(jnum(s, "timesWatched")) + 1;
         if (w_item_.type == "movie")
             s["flaggedWatched"] = 1;
-        library_set_watched_bit(s, w_video_id_, true);
+        library_set_watched_bit(s, w_item_.id, w_video_id_, true);
         const std::string key = prefs_.auth_key, id = w_item_.id, type = w_item_.type;
         bg<bool>([key, id, type]() { return api_send_watched(key, id, type); },
                  [](bool &ok) { dlog("library: send watched %s", ok ? "ok" : "failed"); });
@@ -1158,7 +1158,7 @@ void Session::library_finish(bool force_finished)
             if (w_item_.type == "movie")
                 s["flaggedWatched"] = 1;
         }
-        library_set_watched_bit(s, w_video_id_, true);
+        library_set_watched_bit(s, w_item_.id, w_video_id_, true);
         const std::string next = next_episode_id();
         if (!next.empty())
         {
@@ -1176,7 +1176,13 @@ void Session::library_push(const char *why, const std::string &id)
     const auto it = library_.find(id);
     if (it == library_.end() || !signed_in())
         return;
-    library_loaded_ = true;
+    if (!library_loaded_)
+    {
+        // The entry was made here and knows nothing of the account's: sending it would wipe the series' watched episodes.
+        dlog("library: not loaded yet, %s is not sent (%s)", id.c_str(), why);
+        load_library();
+        return;
+    }
     dlog("library: push %s (%s)", id.c_str(), why);
     const std::string key = prefs_.auth_key;
     const json changes = json::array({it->second});
@@ -1188,9 +1194,9 @@ void Session::library_push(const char *why, const std::string &id)
 }
 
 // The account's watched field is a bit per video of the series (stremio-core's WatchedField).
-bool Session::library_set_watched_bit(json &state, const std::string &video_id, bool on)
+bool Session::library_set_watched_bit(json &state, const std::string &item_id, const std::string &video_id, bool on)
 {
-    if (!d_meta_loaded_ || d_meta_.videos.empty() || d_meta_.id != w_item_.id || video_id.empty())
+    if (!d_meta_loaded_ || d_meta_.videos.empty() || d_meta_.id != item_id || video_id.empty())
         return false;
     const auto ids = watched::sorted_ids(d_meta_.videos);
     // Null in a new entry (library_ensure) and in the account's: json::value() throws on that.
@@ -1210,7 +1216,7 @@ void Session::library_mark_video(const std::string &video_id, bool is_watched)
     if (!d_meta_loaded_ || d_meta_.videos.empty())
         return;
     json &entry = library_ensure(item);
-    if (library_set_watched_bit(entry["state"], video_id, is_watched))
+    if (library_set_watched_bit(entry["state"], item.id, video_id, is_watched))
     {
         entry["_mtime"] = iso8601_now();
         library_push("mark video", item.id);

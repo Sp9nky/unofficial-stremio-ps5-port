@@ -216,6 +216,7 @@ int main(int argc, char** argv) {
 	refuses("seven", "7z");
 	refuses("lost-volume", "missing");
 	refuses("lost-end", "missing");
+	refuses("damaged-first", "files are damaged");
 	refuses("dead", "no longer on Usenet");
 	refuses("dead-names", "no longer on Usenet");
 	refuses("half", "no longer on Usenet");

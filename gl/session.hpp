@@ -155,6 +155,11 @@ class Session
     {
         return ime_.active();
     }
+    // What is being typed for a search; null when nothing is.
+    const std::string *typed() const
+    {
+        return ime_.typed();
+    }
 
     // ---- pop-ups ----
     bool dropdown_open = false;
@@ -358,7 +363,7 @@ class Session
     void refresh_art(const Cursor &cursor);
 
     // search and typing
-    void ask_text(const std::function<void(const std::string &)> &done);
+    void ask_text(const std::function<void(const std::string &)> &done, bool live = false); // live: typed() follows it
     void refresh_search();
     void poll_typing();
 
@@ -385,7 +390,7 @@ class Session
     void library_finish(bool force_finished);      // core: Unload (and NextVideo)
     void library_push(const char *why, const std::string &id);           // core: UpdateLibraryItem, at most every 90 s while playing
     void library_mark_video(const std::string &video_id, bool is_watched); // core: MarkVideoAsWatched
-    bool library_set_watched_bit(json &state, const std::string &video_id, bool on);
+    bool library_set_watched_bit(json &state, const std::string &item_id, const std::string &video_id, bool on);
     bool account_watched(const std::string &video_id) const;
     void watch_seek(double target_s);              // a seek the viewer asked for
     void watch_show_info();

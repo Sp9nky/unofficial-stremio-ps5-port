@@ -114,7 +114,7 @@ bool NetStream::start() {
 	std::unique_lock<std::mutex> lock(m_);
 	req_pos_ = 0;
 	gen_++;
-	thread_ = std::thread([this] { run(); });
+	thread_ = SmallThread([this] { run(); });
 	while (!headers_done_ && error_.empty() && !eof_) {
 		if (abort_ && abort_->load()) {
 			error_ = "cancelled";

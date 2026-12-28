@@ -23,7 +23,7 @@
 #include <mutex>
 #include <regex>
 #include <set>
-#include <thread>
+#include "../small_thread.h"
 
 #include "../http.h"
 #include "../util.h"
@@ -271,7 +271,7 @@ struct Torrent {
 	std::vector<sockaddr_in> tracker_peers;
 	std::atomic<bool> want_peers{true};
 	std::atomic<bool> idle{false};
-	std::vector<std::thread> tracker_threads;
+	std::vector<SmallThread> tracker_threads;
 
 	// Metadata
 	bool has_meta = false;
@@ -334,7 +334,7 @@ namespace {
 struct Impl {
 	std::mutex mu;
 	std::condition_variable cv;  // pieces, metadata, stops
-	std::thread net;
+	SmallThread net;
 	bool running = false, quit = false;
 	std::vector<std::shared_ptr<Torrent>> torrents;
 	std::string data_dir;
@@ -1825,7 +1825,7 @@ void ensure_running() {
 	for (int i = 0; i < 12; i++) pid += al[r[i] % 36];
 	I.peer_id = pid;
 	if (I.listen_fd < 0) open_listener();
-	I.net = std::thread(net_loop);
+	I.net = SmallThread(net_loop);
 }
 
 }  // namespace
@@ -1913,7 +1913,7 @@ void Engine::start(const std::string& hex_in, const std::vector<std::string>& tr
 	}
 	dlog("torrent %s: starting with %zu trackers", hex.c_str(), trackers.size());
 	I.torrents.push_back(t);
-	for (int w = 0; w < kTrackerThreads; w++) t->tracker_threads.emplace_back(tracker_worker, t, w);
+	for (int w = 0; w < kTrackerThreads; w++) t->tracker_threads.emplace_back([t, w] { tracker_worker(t, w); });
 }
 
 bool Engine::wait_metadata(const std::string& hex, std::vector<FileInfo>& files, const std::atomic<bool>* cancel,

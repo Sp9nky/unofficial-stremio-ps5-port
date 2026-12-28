@@ -62,6 +62,7 @@ for f in shims console_curl ps5_modules heap posix_fixes kernel_mem hui_runtime_
 	"$CC" -O2 -w -I"$SDK/target/user/homebrew/include" -c "$NATIVE/$f.c" -o "$B/$f.o"
 done
 "$CC" -shared -nostdlib -fPIC -Wl,-soname,libSceVideodec2.sprx "$NATIVE/stubs/videodec2.c" -o "$B/stubs/libSceVideodec2.so"
+"$CC" -shared -nostdlib -fPIC -Wl,-soname,libSceIme.sprx "$NATIVE/stubs/ime.c" -o "$B/stubs/libSceIme.so"
 
 echo ">> linking"
 read -r -a DEPS <<< "$("$SDK/bin/prospero-pkg-config" --static --libs libcurl libwebp \
@@ -89,7 +90,7 @@ read -r -a DEPS <<< "$("$SDK/bin/prospero-pkg-config" --static --libs libcurl li
 python3 "$NATIVE/check_imports.py" "$B/pie.elf" "$SDK/target/lib" "$B/stubs" "$GL/lib"
 
 "$TOOL" link --in "$B/pie.elf" --out "$B/eboot.elf" --stub-dir "$SDK/target/lib" \
-	--stub "$B/stubs/libSceVideodec2.so" --stub "$GL/lib/libSceAgc.so" --stub "$GL/lib/libSceAgcDriver.so" \
+	--stub "$B/stubs/libSceVideodec2.so" --stub "$B/stubs/libSceIme.so" --stub "$GL/lib/libSceAgc.so" --stub "$GL/lib/libSceAgcDriver.so" \
 	--module-sdk 0x02000009 --companion-sdk 0x08050001 --file-name eboot.elf >/dev/null
 
 echo ">> update helper"

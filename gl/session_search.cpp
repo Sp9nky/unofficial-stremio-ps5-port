@@ -20,10 +20,10 @@ std::string row_title(const Catalog &c)
 
 } // namespace
 
-void Session::ask_text(const std::function<void(const std::string &)> &done)
+void Session::ask_text(const std::function<void(const std::string &)> &done, bool live)
 {
     text_done_ = done;
-    if (!ime_.open())
+    if (!(live ? ime_.open_live() : ime_.open()))
     {
         text_done_ = nullptr;
         say("The keyboard could not be opened.", 4.0, true);
@@ -51,7 +51,7 @@ void Session::poll_typing()
 
 void Session::begin_search()
 {
-    ask_text([this](const std::string &q) { start_search(q); });
+    ask_text([this](const std::string &q) { start_search(q); }, true); // the search bar shows the text
 }
 
 void Session::close_search()

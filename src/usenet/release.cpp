@@ -1090,6 +1090,10 @@ bool Release::map_rar(const Set& set, const Request& rq, std::string* error) {
 	if (!found || (!best_video && !refused.empty())) return give_up(error, refused.empty() ? "this release has no video" : refused);
 	std::lock_guard<std::mutex> lock(m_);
 	const int64_t part = files_[size_t(vols[0])].part;
+	if (part <= 0) {  // its first article only came damaged: the size of the pieces is not known
+		*error = "the release's files are damaged";
+		return false;
+	}
 	for (int f : vols)
 		if (files_[size_t(f)].part <= 0) files_[size_t(f)].part = part;  // all posted alike; an article corrects it if not
 	extents_ = std::move(best_map);

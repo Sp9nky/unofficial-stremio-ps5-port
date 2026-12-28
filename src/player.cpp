@@ -25,6 +25,7 @@ extern "C" {
 #include "stremio.h"
 #include "torrent/engine.h"
 #include "torrent/torrent_stream.h"
+#include "small_thread.h"
 #include "usenet/usenet_stream.h"
 #include "util.h"
 
@@ -147,7 +148,7 @@ static const char* const kNoThreads = "The console has no threads left for the p
 
 Player::~Player() { close(); }
 
-void Player::open(const Options& opts) {
+void Player::open(const Options& opts, bool same_file) {
 	close();
 	opts_ = opts;
 	abort_ = false;
@@ -174,7 +175,7 @@ void Player::open(const Options& opts) {
 	wall_base_pts_ = opts.start;
 	wall_base_time_ = now_seconds();
 	wall_running_ = false;
-	duration_ = 0;
+	if (!same_file) duration_ = 0;
 	fps_ = 0;
 	start_offset_ = 0;
 	{
@@ -335,7 +336,8 @@ void Player::demux_run() {
 		std::string magic = torrent ? TorrentStream::of(main_pb_)->peek(4)
 		                    : usenet ? UsenetStream::of(main_pb_)->peek(4)
 		                             : NetStream::of(main_pb_)->peek(4);
-		if (opts_.start <= 0 && magic == "\x1A\x45\xDF\xA3") {
+		// Not from Usenet: the end is as near as the start there, and such a stream can only be opened once.
+		if (opts_.start <= 0 && !usenet && magic == "\x1A\x45\xDF\xA3") {
 			main_pb_->seekable = 0;
 			quick_ = true;
 			// Matroska describes its tracks in the header, so a short look
@@ -855,7 +857,7 @@ private:
 	RowPool() {
 		try {
 			for (int i = 0; i < kThreads; i++) {
-				std::thread([this, i] { loop(i + 1); }).detach();
+				SmallThread([this, i] { loop(i + 1); }).detach();
 				threads_++;
 			}
 		} catch (const std::system_error&) {
@@ -1348,7 +1350,7 @@ void Player::seek(double t) {
 		dlog("player: first seek, reopening at %.1fs with the index", t);
 		Options o = opts_;
 		o.start = t;
-		open(o);
+		open(o, true);
 		return;
 	}
 	std::lock_guard<std::mutex> lock(seek_m_);

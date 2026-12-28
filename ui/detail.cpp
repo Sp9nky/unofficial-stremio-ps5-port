@@ -484,7 +484,7 @@ void Detail::draw_menu(hui::gfx::DrawList &list) const
 // Where a Usenet stream is from, in the source's own colour, and before it whether it has been found to exist.
 void Detail::draw_source(hui::gfx::DrawList &list, const Stream &s, float right, float cy) const
 {
-    const Color colour = s.source == "Easynews" ? Color::rgb(0x2fb67c) : s.source == "NZBgeek" ? Color::rgb(0xf0a030) : Color::rgb(0x8a86a0);
+    const Color colour = s.source == "Easynews" ? Color::rgb(0x2fb67c) : s.source == "NZBgeek" ? Color::rgb(0xf0a030) : Color::rgb(0xd2cfe2);
     const float w = env_.fonts.semibold.measure(s.source, 19.0f) + 24.0f;
     const Rect pill{right - w, cy - 15.0f, w, 30.0f};
     list.bordered_rect(pill, 15.0f, colour.with_alpha(0.18f), 1.5f, colour.with_alpha(0.75f));
@@ -563,10 +563,12 @@ void Detail::draw_hints_row(hui::gfx::DrawList &list) const
     layout.font = &env_.fonts.regular;
     if (mode_ == Mode::episodes)
     {
+        const bool seen = episode_ < static_cast<int>(content_->episodes.size()) && content_->episodes[static_cast<std::size_t>(episode_)].watched;
         const hui::ui::Hint hints[] = {{hui::ui::Button::cross, "Streams"},
+                                       {hui::ui::Button::triangle, seen ? "Mark as not watched" : "Mark as watched"},
                                        {hui::ui::Button::l1, "Season", hui::ui::Button::r1},
                                        {hui::ui::Button::circle, "Back"}};
-        hui::ui::draw_hints(list, env_.fonts, hui::ui::GlyphStyle::dark(), hints, 3, theme::kRight, true, layout);
+        hui::ui::draw_hints(list, env_.fonts, hui::ui::GlyphStyle::dark(), hints, 4, theme::kRight, true, layout);
     }
     else
     {

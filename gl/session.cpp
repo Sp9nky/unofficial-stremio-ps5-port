@@ -358,7 +358,8 @@ void Session::load_library()
                   [this](ApiResult &r) {
                       if (!r.ok)
                       {
-                          say("Could not load your library: " + r.error, 5.0, true);
+                          if (!watching) // it is tried again while a film plays
+                              say("Could not load your library: " + r.error, 5.0, true);
                           return;
                       }
                       library_.clear();

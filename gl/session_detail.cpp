@@ -235,7 +235,8 @@ void Session::detail_toggle_watched(int index)
     if (index < 0 || index >= static_cast<int>(d_season_videos_.size()))
         return;
     const std::string &id = d_season_videos_[static_cast<std::size_t>(index)]->id;
-    if (watched_.count(id))
+    const bool mark = !watched(id); // as the page shows it: also when only the account has it watched
+    if (!mark)
     {
         watched_.erase(id);
         say("Marked as not watched");
@@ -247,7 +248,7 @@ void Session::detail_toggle_watched(int index)
     }
     save_progress();
     // The account too (core's MarkVideoAsWatched): the bit in the library item's "watched" field.
-    library_mark_video(id, watched_.count(id) > 0);
+    library_mark_video(id, mark);
     detail.episodes[static_cast<std::size_t>(index)].watched = watched(id);
     changed_ |= kDetail;
 }

@@ -18,6 +18,7 @@ mixed_once, mixed_always = {}, {}
 stats = {"logins": 0, "refused": 0, "over_limit": 0, "body": 0, "stat": 0, "peak": 0, "open": 0}
 lock = threading.Lock()
 busy_until = 0
+damaged_always = {"damaged-first.0.1&x@test"}
 TABLE = [bytes([(i + 42) & 255]) if (i + 42) & 255 not in (0, 10, 13, 61) else b"=" + bytes([(i + 106) & 255]) for i in range(256)]
 
 
@@ -261,6 +262,7 @@ def build():
     mixed_once.update({m[k]: (m[k + 3], k % 2) for k in range(0, len(m) - 3, 4)})
     m = mine("misplaced")  # always another one
     mixed_always.update({m[k]: m[k - 20] for k in (30, 45)})
+    post("damaged-first", named(rar4([("Film.2020.mkv", v)], 500_000), old("Film.2020")))
     releases["password"] = releases["plain"].replace(b"<head>", b'<head><meta type="password">x</meta>')
 
 
@@ -325,7 +327,7 @@ class Nntp(socketserver.StreamRequestHandler):
                     mid = mixed_always.get(mid, mid)
                     piece, name, part, total, begin, size = articles[mid]
                     data = yenc(piece, name, part, total, begin, size)
-                    if mid in damaged_once:
+                    if mid in damaged_once or mid in damaged_always:
                         damaged_once.discard(mid)
                         data = data[:5000] + b"xxxx" + data[5004:]
                     time.sleep(0.005)

@@ -183,6 +183,7 @@ int main()
         const InputFrame input = tracker.update(std::span<const PadSample>(samples, count), static_cast<std::uint64_t>(now));
         session.update(dt, shell.cursor());
         env.clock = session.clock;
+        env.typed = session.typed();
         shell.update(input, dt);
         if (session.wants_exit())
             sys::quit();

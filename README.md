@@ -67,6 +67,25 @@ watch it, all with the DualSense.
 
 The titles and artwork in these pictures are invented (made by `tools/preview`).
 
+## What's new in 1.5.3
+
+- **Usenet streams:** with an addon that supports it (AIOStreams, for example) and your own
+  Usenet account, the app downloads and plays them itself. By
+  [arvkmr](https://github.com/arvkmr).
+- **Fixed a crash:** signed in, the app closed at 70% of the first episode you watched of a
+  series. Found and fixed by [arvkmr](https://github.com/arvkmr).
+- **Marking an episode as watched (△) reaches your Stremio account,** so your other devices show
+  it too, and the episode list now shows the button. An episode watched on another device can be unmarked with one press.
+- Your watched episodes in the account can no longer be overwritten when your library could not
+  be loaded.
+- The first jump in a video (L1, R1) no longer sends the bar to the end for a moment,
+  and the loading circle no longer says "-1%" as it goes away.
+- The Options button no longer opens the search; on a Continue Watching card it still opens its options.
+- Long lists, such as the genres in Discover, scroll with the selection.
+- **Search:** what you type shows in the search bar as you type it, and △ opens the search from
+  every main screen, also when the menu on the left is selected.
+- Playing many videos in a row uses up less of the console's memory for threads.
+
 ## What's new in 1.5.2
 
 - **Thai is readable now.** Vowels and tone marks sit where they belong, also two on one letter;
@@ -305,7 +324,7 @@ your sign-in should carry over; if it doesn't, sign in again.
 | --- | --- | --- |
 | Everywhere | ✕ / ○ | select / back (○ from any page goes to the Board) |
 | | D-pad, left stick | move |
-| | △ or Options | search |
+| | △ | search |
 | Board | □ | See all (not on Continue Watching) |
 | | ✕ on a Continue Watching card | play now / choose another episode / choose another stream |
 | | Options, on a Continue Watching card | remove it (asks first) |
@@ -418,6 +437,7 @@ tools/        preview/ (renders the screens on a PC), make_icons.sh (icons from
 Thank you to everyone who helps to make this app better:
 
 - [CandyIsaChad](https://github.com/CandyIsaChad): found and fixed the videos that froze at their end (1.5.1)
+- [arvkmr](https://github.com/arvkmr): Usenet streams, and found and fixed the crash in the first episode of a series (1.5.3)
 - [ChillQuant](https://github.com/ChillQuant): Thai text, with its marks in the right places (1.5.2)
 - [Keytachi](https://github.com/Keytachi): the idea of showing one add-on's streams at a time, with a working
   version of it, which became the add-on picker (1.5)

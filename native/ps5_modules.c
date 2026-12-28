@@ -16,7 +16,10 @@
 int sceSysmoduleLoadModule(uint16_t id);
 int sceKernelDebugOutText(int channel, const char* text);
 
+#define SCE_SYSMODULE_IME 0x0095  // the same keyboard without a text box: the search shows the text itself
 #define SCE_SYSMODULE_IME_DIALOG 0x0096
+
+int ps5_live_keyboard;  // calling into a module that is not there would close the app
 
 void ps5_load_modules(void) {
 	char line[128];
@@ -24,6 +27,10 @@ void ps5_load_modules(void) {
 	snprintf(line, sizeof(line), "[stremio] on-screen keyboard module: %s (0x%x)\n", r == 0 ? "loaded" : "FAILED",
 	         (unsigned)r);
 	sceKernelDebugOutText(0, line);
+	r = sceSysmoduleLoadModule(SCE_SYSMODULE_IME);
+	snprintf(line, sizeof(line), "[stremio] live keyboard module: %s (0x%x)\n", r == 0 ? "loaded" : "FAILED", (unsigned)r);
+	sceKernelDebugOutText(0, line);
+	ps5_live_keyboard = r == 0;
 }
 
 // ---- USB keyboards (libSceKeyboard): none ---------------------------------------------------

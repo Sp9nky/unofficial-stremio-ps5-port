@@ -117,12 +117,17 @@ void draw_topbar(hui::gfx::DrawList &list, const Env &env, bool search_focused, 
     const float in = hui::tween::stagger(age, 0, 0.0f, 0.4f);
     list.push_opacity(in);
     draw_logo(list, env);
+    if (env.typed)
+    {
+        query = env.typed;
+        search_focused = true;
+    }
     // The search pill; its Triangle glyph says which button opens it.
     const Rect pill{theme::kLeft, 34.0f, 620.0f, 60.0f};
     if (search_focused)
     {
-        list.glow(pill, 30, 22, theme::accent.with_alpha(0.4f));
-        list.bordered_rect(pill, 30, theme::surface_hi, 3.0f, Color::rgb(0xffffff));
+        list.glow(pill, 30, 22, theme::accent.with_alpha(0.3f));
+        list.bordered_rect(pill, 30, theme::surface_hi, 2.5f, Color::rgb(0xffffff, 0.75f));
     }
     else
     {
@@ -133,7 +138,13 @@ void draw_topbar(hui::gfx::DrawList &list, const Env &env, bool search_focused, 
                    search_focused ? Color::rgb(0xffffff) : theme::ink_3);
     if (query != nullptr && !query->empty())
     {
-        const float w = text(list, env.fonts.semibold, env.fonts.semibold.font->fit(*query, theme::kBody + 2.0f, 440.0f),
+        // Too long: while typing the end of it shows, else the beginning.
+        std::string shown = *query;
+        while (env.typed && env.fonts.semibold.measure(shown, theme::kBody + 2.0f) > 440.0f)
+            do
+                shown.erase(0, 1);
+            while (!shown.empty() && (static_cast<unsigned char>(shown[0]) & 0xC0) == 0x80);
+        const float w = text(list, env.fonts.semibold, env.fonts.semibold.font->fit(shown, theme::kBody + 2.0f, 440.0f),
                              pill.x + 70.0f, pill.cy() + 9.0f, theme::kBody + 2.0f, theme::ink);
         if (std::fmod(clock, 1.0f) < 0.6f)
             list.rounded_rect({pill.x + 74.0f + w, pill.cy() - 15.0f, 3.0f, 30.0f}, 1.5f, theme::accent_soft);

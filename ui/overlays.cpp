@@ -339,7 +339,9 @@ void draw_dropdown(hui::gfx::DrawList &list, const Env &env, const DropdownState
     const float pos = s.pos >= 0.0f ? s.pos : static_cast<float>(s.selected);
     const float f = std::clamp(pos, 0.0f, static_cast<float>(std::max(0, count - 1)));
     const int near = static_cast<int>(std::lround(f));
-    const auto row_rect = [&](float i) { return Rect{r.x + 28.0f, r.y + 118.0f + extra + i * 76.0f, r.w - 56.0f, 66.0f}; };
+    // A list longer than the card moves under the ring, which stays in the middle until an end is reached.
+    const float first = std::clamp(f - static_cast<float>(visible / 2), 0.0f, static_cast<float>(count - visible));
+    const auto row_rect = [&](float i) { return Rect{r.x + 28.0f, r.y + 118.0f + extra + (i - first) * 76.0f, r.w - 56.0f, 66.0f}; };
     for (int i = 0; i < count; ++i)
         list.rounded_rect(row_rect(static_cast<float>(i)), 20.0f, Color::rgb(0xffffff, 0.05f + 0.08f * row_weight(pos, i)));
     if (count > 0)

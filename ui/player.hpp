@@ -39,6 +39,7 @@ class PlayerUi
     int menu_tab_ = -1;              // the tab menu_scroll_ belongs to
     hui::tween::Spring paused_;
     hui::tween::Spring buffering_;
+    int buffered_percent_ = 0;
     float clock_ = 0.0f;
 };
 

@@ -33,6 +33,7 @@ struct Env
     const hui::ui::Fonts &fonts;
     const Icons &icons;
     std::string clock = "21:45";
+    const std::string *typed = nullptr; // a search being typed: the search bar of every page shows it
 };
 
 // The left navigation: five pages. When it holds the focus a
