@@ -67,6 +67,14 @@ watch it, all with the DualSense.
 
 The titles and artwork in these pictures are invented (made by `tools/preview`).
 
+## What's new in 1.5.2
+
+- **Thai is readable now.** Vowels and tone marks sit where they belong, also two on one letter;
+  before, they were drawn on top of each other. The work of
+  [ChillQuant](https://github.com/ChillQuant).
+- Old subtitle files without a language are recognized better: Thai ones are read as Thai, and
+  German ones are no longer taken for Greek.
+
 ## What's new in 1.5.1
 
 - **Fixed: a video could freeze at the very end,** and the next episode did not start. It
@@ -403,6 +411,7 @@ tools/        preview/ (renders the screens on a PC), make_icons.sh (icons from
 Thank you to everyone who helps to make this app better:
 
 - [CandyIsaChad](https://github.com/CandyIsaChad): found and fixed the videos that froze at their end (1.5.1)
+- [ChillQuant](https://github.com/ChillQuant): Thai text, with its marks in the right places (1.5.2)
 - [Keytachi](https://github.com/Keytachi): the idea of showing one add-on's streams at a time, with a working
   version of it, which became the add-on picker (1.5)
 

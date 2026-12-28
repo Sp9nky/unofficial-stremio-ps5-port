@@ -12,6 +12,13 @@
 #include <unordered_set>
 #include <vector>
 
+// MODIFIED for Stremio for PS5: forward declaration at global scope (the
+// tables live in the app's ui/thai_anchors.hpp).
+namespace thai_anchors
+{
+struct ThaiAnchorSet;
+} // namespace thai_anchors
+
 namespace hui::gfx
 {
 
@@ -29,11 +36,15 @@ struct GlyphBitmap
     float advance = 0.0f;
 };
 
+// MODIFIED for Stremio for PS5: past the last character there can be (U+10FFFF).
+constexpr std::uint32_t kThaiGlyph = 0x110000;
+
 class GlyphSource
 {
   public:
     virtual ~GlyphSource() = default;
-    // False if no face has the character.
+    // False if no face has the character. From kThaiGlyph on it is not a character but a glyph of the Thai face, by its
+    // number: the small and narrow marks have no character of their own.
     virtual bool glyph(std::uint32_t codepoint, GlyphBitmap &out) = 0;
 };
 
@@ -125,6 +136,13 @@ class Font
     // The atlas rows that changed since the last call, for updating the GPU
     // copy. False when nothing did.
     bool take_dirty(int *first_row, int *last_row) const;
+    // MODIFIED for Stremio for PS5: where Thai marks go (null: where the font leaves them). scale: how much larger than
+    // the em the Thai face is drawn.
+    void set_thai_anchors(const thai_anchors::ThaiAnchorSet *anchors, float scale)
+    {
+        thai_anchors_ = anchors;
+        thai_scale_ = scale;
+    }
 
   private:
     const font_format::Glyph *find(std::uint32_t codepoint) const;
@@ -140,6 +158,9 @@ class Font
     // Run-time glyphs.
     GlyphSource *source_ = nullptr;
     std::string (*transform_)(std::string_view) = nullptr;
+    // MODIFIED for Stremio for PS5: Thai positioning tables (null = off).
+    const thai_anchors::ThaiAnchorSet *thai_anchors_ = nullptr;
+    float thai_scale_ = 1.0f;
     mutable std::unordered_set<std::uint32_t> missing_;
     mutable int pen_x_ = 1;
     mutable int pen_y_ = 1;

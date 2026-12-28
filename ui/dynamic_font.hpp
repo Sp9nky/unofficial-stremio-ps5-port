@@ -62,6 +62,7 @@ class TtfChain : public hui::gfx::GlyphSource
         float size_scale = 1.0f;
     };
     std::vector<std::unique_ptr<Face>> faces_;
+    const Face *thai_ = nullptr; // for the marks asked for by their glyph (hui::gfx::kThaiGlyph)
     float pixel_size_;
     float range_;
 };

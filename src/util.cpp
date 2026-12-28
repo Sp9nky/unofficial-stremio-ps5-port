@@ -466,16 +466,23 @@ std::string to_utf8(const std::string& in, const std::string& lang_hint) {
 	if (in_list({"heb", "he", "iw"})) return table_to_utf8(s, kCp1255High);
 	if (in_list({"lit", "lt", "lav", "lv", "est", "et"})) return table_to_utf8(s, kCp1257High);
 	if (in_list({"vie", "vi"})) return table_to_utf8(s, kCp1258High);
-	if (in_list({"tha", "th"})) return table_to_utf8(s, kCp874High);
-	// Guess Greek when the high bytes are mostly in the Greek letter range.
-	size_t high = 0, greek = 0;
-	for (unsigned char c : s) {
-		if (c >= 0x80) {
-			high++;
-			if (c >= 0xC1 && c <= 0xFE) greek++;
-		}
+	if (in_list({"tha", "th", "thai"})) return table_to_utf8(s, kCp874High);
+	if (!l.empty()) return cp1252_to_utf8(s);
+	// No language given. Greek and Thai are written with high bytes only, so they stand together; the accents, quotes and
+	// inverted marks of German, French or Spanish stand alone, although they are in the same ranges.
+	size_t high = 0, greek = 0, thai = 0, together = 0;
+	for (size_t i = 0; i < s.size(); ++i) {
+		const unsigned char c = (unsigned char)s[i];
+		if (c < 0x80) continue;
+		high++;
+		if (c >= 0xC1 && c <= 0xFE) greek++;
+		if (c >= 0xA1 && c <= 0xFB) thai++;
+		if (i + 1 < s.size() && (unsigned char)s[i + 1] >= 0x80) together++;
 	}
-	if (high > 20 && greek * 10 > high * 8 && l.empty()) return cp1253_to_utf8(s);
+	if (high > 20 && together * 2 > high) {
+		if (greek * 10 > high * 8) return cp1253_to_utf8(s);
+		if (thai * 10 > high * 8) return table_to_utf8(s, kCp874High);
+	}
 	return cp1252_to_utf8(s);
 }
 

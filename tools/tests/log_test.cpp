@@ -28,6 +28,19 @@ int main(int, char **argv)
     const std::string log((std::istreambuf_iterator<char>(f)), {});
     if (log != "player: opening https://addon.example/...\n")
         ++failed, std::printf("FAILED: the log file has: %s\n", log.c_str());
+    // Subtitles in old encodings without a language (to_utf8).
+    const auto guess = [](std::string bytes, const std::string &want) {
+        std::string many, all;
+        for (int i = 0; i < 12; ++i)
+            many += bytes + " ", all += want + " ";
+        if (to_utf8(many, "") != all)
+            ++failed, std::printf("FAILED: wrong encoding: %.60s\n", to_utf8(many, "").c_str());
+    };
+    guess("\xB7\xD5\xE8\xB9\xD5\xE8 \xE0\xBE\xD7\xE8\xCD", "ที่นี่ เพื่อ");
+    guess("\xCA\xE1\xEB\xE7\xEC\xDD\xF1\xE1", "Καλημέρα");
+    guess("Sch\xF6ne Gr\xFC\xDF" "e", "Schöne Grüße");
+    guess("\xBFQu\xE9 pas\xF3? \xA1V\xE1monos!", "¿Qué pasó? ¡Vámonos!");
+    guess("\xABO\xF9 est-il?\xBB \xC7" "a va, d\xE9j\xE0", "«Où est-il?» Ça va, déjà");
     std::puts(failed ? "log: FAILED" : "log: all checks passed");
     return failed ? 1 : 0;
 }

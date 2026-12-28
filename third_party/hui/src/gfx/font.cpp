@@ -4,6 +4,10 @@
 
 #include "gfx/font.hpp"
 
+// MODIFIED for Stremio for PS5: Thai mark positioning tables (baked GPOS
+// anchors + HarfBuzz measurements).
+#include "../../../ui/thai_anchors.hpp"
+
 #include <algorithm>
 #include <cstring>
 
@@ -11,6 +15,7 @@ namespace hui::gfx
 {
 
 namespace ff = font_format;
+namespace ta = ::thai_anchors;
 
 std::uint32_t next_codepoint(std::string_view text, std::size_t *index)
 {
@@ -202,6 +207,72 @@ bool Font::add_glyph(std::uint32_t codepoint) const
     return true;
 }
 
+namespace
+{
+
+// MODIFIED for Stremio for PS5: Thai anchor table lookups (linear; tiny).
+const ta::ThaiMarkPos *thai_find_mark(const ta::ThaiAnchorSet *s, std::uint32_t cp)
+{
+    for (int i = 0; i < s->n_marks; ++i)
+        if (s->marks[i].cp == cp)
+            return &s->marks[i];
+    return nullptr;
+}
+const ta::ThaiBasePos *thai_find_base(const ta::ThaiAnchorSet *s, std::uint32_t cp)
+{
+    for (int i = 0; i < s->n_bases; ++i)
+        if (s->bases[i].cp == cp)
+            return &s->bases[i];
+    return nullptr;
+}
+const ta::ThaiStacked *thai_find_stacked(const ta::ThaiAnchorSet *s, std::uint32_t vowel, std::uint32_t tone,
+                                         bool narrow_vowel)
+{
+    for (int i = 0; i < s->n_stacked; ++i)
+    {
+        const ta::ThaiStacked &st = s->stacked[i];
+        if (st.vowel_cp == vowel && st.tone_cp == tone && (st.narrow_vowel != 0) == narrow_vowel)
+            return &st;
+    }
+    return nullptr;
+}
+const ta::ThaiNarrowMark *thai_find_narrow(const ta::ThaiAnchorSet *s, std::uint32_t base, std::uint32_t cp)
+{
+    if (std::find(std::begin(ta::kNarrowBases), std::end(ta::kNarrowBases), base) == std::end(ta::kNarrowBases))
+        return nullptr;
+    for (int i = 0; i < s->n_narrow; ++i)
+        if (s->narrow[i].cp == cp)
+            return &s->narrow[i];
+    return nullptr;
+}
+
+// A few letters change their own shape for the mark that follows.
+const ta::ThaiForm *thai_find_form(const ta::ThaiAnchorSet *s, std::uint32_t base, std::uint32_t mark)
+{
+    for (int i = 0; i < s->n_forms; ++i)
+        if (s->forms[i].base_cp == base && s->forms[i].mark_cp == mark)
+            return &s->forms[i];
+    return nullptr;
+}
+
+// Sara am (U+0E33) is a circle on the letter and a vowel after it. A tone typed between them goes on the circle, so the
+// two parts are written out: tone, am -> circle, tone, aa. It is as wide as before.
+std::string thai_split_am(std::string_view text)
+{
+    constexpr std::string_view kAm = "\xE0\xB8\xB3", kCircle = "\xE0\xB9\x8D", kAa = "\xE0\xB8\xB2";
+    std::string out;
+    std::size_t at = 0;
+    for (std::size_t am; (am = text.find(kAm, at)) != std::string_view::npos; at = am + 3)
+    {
+        const bool tone = am >= at + 3 && text.substr(am - 3, 2) == "\xE0\xB9" && text[am - 1] >= '\x88' && text[am - 1] <= '\x8B';
+        const std::size_t mark = tone ? am - 3 : am;
+        out.append(text.substr(at, mark - at)).append(kCircle).append(text.substr(mark, am - mark)).append(kAa);
+    }
+    return out.append(text.substr(at));
+}
+
+} // namespace
+
 bool Font::take_dirty(int *first_row, int *last_row) const
 {
     if (dirty_first_ < 0)
@@ -289,6 +360,8 @@ float Font::layout(std::string_view text, float x, float y, float size, Align al
         shaped = transform_(text);
         text = shaped;
     }
+    if (thai_anchors_ != nullptr && text.find("\xE0\xB8\xB3") != std::string_view::npos)
+        text = shaped = thai_split_am(text);
     const float scale = size / header_.pixel_size;
     const float width = measure_raw(text, size, tracking);
     float pen = x;
@@ -299,6 +372,15 @@ float Font::layout(std::string_view text, float x, float y, float size, Align al
     const float inverse_w = 1.0f / static_cast<float>(header_.atlas_width);
     const float inverse_h = 1.0f / static_cast<float>(header_.atlas_height);
     std::uint32_t previous = 0;
+    // MODIFIED for Stremio for PS5: Thai marks sit on and under the letter before them, two high at times. The places are
+    // the font's own (ui/thai_anchors.hpp), and so are the small and narrow forms a mark takes there.
+    const float unit = size * thai_scale_ / 1000.0f;
+    struct
+    {
+        std::uint32_t base = 0, mark = 0; // the letter, and the mark last put on it
+        float base_pen = 0.0f, x = 0.0f, y = 0.0f;
+        bool narrow = false;
+    } thai;
     for (std::size_t index = 0; index < text.size();)
     {
         std::uint32_t codepoint = next_codepoint(text, &index);
@@ -312,11 +394,71 @@ float Font::layout(std::string_view text, float x, float y, float size, Align al
         }
         if (previous != 0)
             pen += kern(previous, codepoint) * scale;
+        const float advance = glyph->advance * scale;
+        float at_x = pen, at_y = y;
+        if (thai_anchors_ != nullptr && thai.base != 0)
+        {
+            const ta::ThaiStacked *on_mark = thai_find_stacked(thai_anchors_, thai.mark, codepoint, thai.narrow);
+            const ta::ThaiNarrowMark *narrow = thai_find_narrow(thai_anchors_, thai.base, codepoint);
+            const ta::ThaiMarkPos *mark = thai_find_mark(thai_anchors_, codepoint);
+            const ta::ThaiBasePos *base = thai_find_base(thai_anchors_, thai.base);
+            const ta::ThaiForm *joined = thai_find_form(thai_anchors_, thai.base, codepoint);
+            int form = 0;
+            if (on_mark != nullptr)
+            {
+                at_x = thai.x + static_cast<float>(on_mark->dx) * unit;
+                at_y = thai.y + static_cast<float>(on_mark->dy) * unit;
+                form = on_mark->small_glyph;
+            }
+            else if (joined != nullptr)
+            {
+                at_x = thai.base_pen + static_cast<float>(joined->x) * unit;
+                at_y = y + static_cast<float>(joined->y) * unit;
+                form = joined->mark_glyph;
+            }
+            else if (base != nullptr && narrow != nullptr)
+            {
+                at_x = thai.base_pen + static_cast<float>(base->x[narrow->cls] - narrow->ax) * unit;
+                at_y = y - static_cast<float>(base->y[narrow->cls] - narrow->ay) * unit;
+                form = narrow->glyph;
+            }
+            else if (base != nullptr && mark != nullptr)
+            {
+                at_x = thai.base_pen + static_cast<float>(base->x[mark->cls] - mark->ax) * unit;
+                at_y = y - static_cast<float>(base->y[mark->cls] - mark->ay) * unit;
+            }
+            if (mark != nullptr)
+            {
+                thai.mark = codepoint;
+                thai.x = at_x;
+                thai.y = at_y;
+                thai.narrow = on_mark == nullptr && narrow != nullptr;
+            }
+            if (form != 0)
+                if (const ff::Glyph *other = find(kThaiGlyph + static_cast<std::uint32_t>(form)))
+                    glyph = other;
+        }
+        if (thai_anchors_ != nullptr && thai_find_mark(thai_anchors_, codepoint) == nullptr)
+        {
+            thai = {};
+            if (thai_find_base(thai_anchors_, codepoint) != nullptr)
+            {
+                thai.base = codepoint;
+                thai.base_pen = pen;
+                std::size_t ahead = index;
+                const ta::ThaiForm *joined = nullptr;
+                for (int marks = 0; marks < 2 && joined == nullptr && ahead < text.size(); ++marks) // one under it, one over it
+                    joined = thai_find_form(thai_anchors_, codepoint, next_codepoint(text, &ahead));
+                if (joined != nullptr)
+                    if (const ff::Glyph *other = find(kThaiGlyph + static_cast<std::uint32_t>(joined->base_glyph)))
+                        glyph = other;
+            }
+        }
         if (glyph->w > 0 && glyph->h > 0)
         {
             GlyphQuad quad;
-            quad.x0 = pen + glyph->offset_x * scale;
-            quad.y0 = y + glyph->offset_y * scale;
+            quad.x0 = at_x + glyph->offset_x * scale;
+            quad.y0 = at_y + glyph->offset_y * scale;
             quad.x1 = quad.x0 + static_cast<float>(glyph->w) * scale;
             quad.y1 = quad.y0 + static_cast<float>(glyph->h) * scale;
             quad.u0 = static_cast<float>(glyph->x) * inverse_w;
@@ -325,7 +467,7 @@ float Font::layout(std::string_view text, float x, float y, float size, Align al
             quad.v1 = static_cast<float>(glyph->y + glyph->h) * inverse_h;
             quads.push_back(quad);
         }
-        pen += glyph->advance * scale + tracking;
+        pen += advance + tracking;
         previous = codepoint;
     }
     return width;

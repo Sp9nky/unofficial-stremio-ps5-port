@@ -1,6 +1,9 @@
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "dynamic_font.hpp"
 
+// At global scope: font.hpp declares ::thai_anchors.
+#include "thai_anchors.hpp"
+
 #include "bidi.h"
 #include "core/save_file.hpp"
 
@@ -32,6 +35,7 @@ std::shared_ptr<const std::string> read_font_file(const std::string &path)
 bool TtfChain::load(const std::string &font_dir, const std::vector<FaceSpec> &specs)
 {
     faces_.clear();
+    thai_ = nullptr;
     for (const FaceSpec &spec : specs)
     {
         auto face = std::make_unique<Face>();
@@ -52,6 +56,8 @@ bool TtfChain::load(const std::string &font_dir, const std::vector<FaceSpec> &sp
             continue;
         }
         face->size_scale = spec.size_scale;
+        if (spec.file.find("Thai") != std::string::npos)
+            thai_ = face.get();
         faces_.push_back(std::move(face));
     }
     return !faces_.empty();
@@ -82,7 +88,10 @@ bool TtfChain::glyph(std::uint32_t codepoint, hui::gfx::GlyphBitmap &out)
         return false;
     for (const std::unique_ptr<Face> &face : faces_)
     {
-        const int index = stbtt_FindGlyphIndex(&face->info, static_cast<int>(codepoint));
+        if (codepoint >= hui::gfx::kThaiGlyph && face.get() != thai_)
+            continue;
+        const int index = codepoint >= hui::gfx::kThaiGlyph ? static_cast<int>(codepoint - hui::gfx::kThaiGlyph)
+                                                            : stbtt_FindGlyphIndex(&face->info, static_cast<int>(codepoint));
         if (index == 0 && codepoint != ' ' && codepoint != 0xa0)
             continue;
         const float scale = stbtt_ScaleForMappingEmToPixels(&face->info, pixel_size_ * face->size_scale);
@@ -117,6 +126,8 @@ std::string shape_text(std::string_view text)
 }
 
 // Draws the glyphs most text uses now, so the first screen doesn't stall.
+constexpr float kThaiScale = 1.08f; // Thai is drawn a little larger than Inter
+
 void prewarm(const hui::gfx::Font &font)
 {
     for (std::uint32_t c = 0x20; c <= 0x17f; ++c)
@@ -168,7 +179,7 @@ bool load_ui_fonts(hui::gfx::Renderer &renderer, const std::string &font_dir, co
     const auto extra = [](bool bold) {
         return std::vector<FaceSpec>{{"NotoNaskhArabicUI-" + std::string(bold ? "Bold" : "Regular") + ".ttf", 1.12f},
                                      {"NotoSansHebrew-" + std::string(bold ? "Bold" : "Regular") + ".ttf"},
-                                     {"NotoSansThai-" + std::string(bold ? "Bold" : "Regular") + ".ttf", 1.08f},
+                                     {"NotoSansThai-" + std::string(bold ? "Bold" : "Regular") + ".ttf", kThaiScale},
                                      {"NotoSansJP-Subset.ttf", 0.94f},
                                      {"NotoSansSC-Subset.ttf", 0.94f},
                                      {"NotoSansTC-Subset.ttf", 0.94f},
@@ -191,6 +202,9 @@ bool load_ui_fonts(hui::gfx::Renderer &renderer, const std::string &font_dir, co
              2048);
     if (!ok)
         return false;
+    out->regular.set_thai_anchors(&thai_anchors::kRegular, kThaiScale);
+    out->semibold.set_thai_anchors(&thai_anchors::kBold, kThaiScale);
+    out->display.set_thai_anchors(&thai_anchors::kBold, kThaiScale);
     // Only ASCII is ever drawn with these.
     if (!load_baked(renderer, baked_dir + "/dejavu-sans-mono.huifont", &out->mono, &fonts->mono))
         fonts->mono = fonts->semibold;
