@@ -538,4 +538,4 @@ its license.
 
 ## Note
 
-This project is vibe coded: it was built with the help of AI.
+This project was built with the help of AI.
