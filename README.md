@@ -152,7 +152,7 @@ The script installs what it needs (clang 18, the
 [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk) with its prebuilt
 libraries,
 [ps5-native-app-boilerplate](https://github.com/BlackBearRevived/ps5-native-app-boilerplate) (formerly `github.com/blackbearreloaded/ps5-native-app-boilerplate`)
-for the PS5 tooling, and, through
+for the PS5 tooling, and
 [ps5-homebrew-ui](https://github.com/BlackBearRevived/ps5-homebrew-ui) (formerly `github.com/blackbearreloaded/ps5-homebrew-ui`),
 whose own script gets the [ps5-opengl](https://github.com/BlackBearRevived/ps5-opengl) SDK,
 a pinned release that is checked against its SHA-256), then writes:
