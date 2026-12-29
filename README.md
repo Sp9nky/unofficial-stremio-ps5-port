@@ -5,24 +5,24 @@
 
 > [!IMPORTANT]
 > **Version 1.5 has a new page for films and series,** with pickers for the add-on and the
-> quality. See [What's new in 1.5](#whats-new-in-15).
+> quality. See [What's new in 1.5](https://github.com/Sp9nky/unofficial-stremio-ps5-port/releases/tag/v1.5).
 >
 > **Version 1.4 gives back the 19 GB of storage older versions reserved.** See
-> [What's new in 1.4](#whats-new-in-14).
+> [What's new in 1.4](https://github.com/Sp9nky/unofficial-stremio-ps5-port/releases/tag/v1.4).
 >
-> **Version 1.3.1 has a redesigned player.** See [What's new in 1.3.1](#whats-new-in-131).
+> **Version 1.3.1 has a redesigned player.** See [What's new in 1.3.1](https://github.com/Sp9nky/unofficial-stremio-ps5-port/releases/tag/v1.3.1).
 >
 > **Version 1.3 changes how the app is installed and updated:** releases now ship a
-> `.zip` of the app folder. See [What's new in 1.3](#whats-new-in-13).
+> `.zip` of the app folder. See [What's new in 1.3](https://github.com/Sp9nky/unofficial-stremio-ps5-port/releases/tag/v1.3).
 >
 > **Version 1.2 fixes a crash on HLS (`.m3u8`) streams**, such as live streams from addons.
-> See [What's new in 1.2](#whats-new-in-12).
+> See [What's new in 1.2](https://github.com/Sp9nky/unofficial-stremio-ps5-port/releases/tag/v1.2).
 >
 > **Version 1.1 fixes HDR, Real-Debrid and Torbox**, adds a sign-in screen, profiles and
-> in-app updates. See [What's new in 1.1](#whats-new-in-11).
+> in-app updates. See [What's new in 1.1](https://github.com/Sp9nky/unofficial-stremio-ps5-port/releases/tag/v1.1).
 >
 > **Version 1.0 was a full redesign of the app.** Every screen was rebuilt from
-> scratch. See [What's new in 1.0](#whats-new-in-10).
+> scratch. See [What's new in 1.0](https://github.com/Sp9nky/unofficial-stremio-ps5-port/releases/tag/v1.0).
 >
 > **Stremio now lives in the Games section of the PlayStation home screen.** From
 > 1.0 it is a game-type title (before, it was under Media). If you have an older
@@ -71,217 +71,7 @@ watch it, all with the DualSense.
 
 The titles, artwork and add-ons in these pictures are invented (made by `tools/preview`).
 
-## What's new in 1.6
-
-- **Skip intro:** in a series, a button appears when the intro starts. ✕ skips it.
-- **Next episode:** when the credits start, a card offers the next episode. ✕ plays it, ○ hides the
-  card so you can keep watching. Nothing is skipped by itself, and Settings can turn both off.
-  With the player's buttons open they sit above the bar: D-pad up and down go there and back.
-- The times come from the video's own chapters, or from [IntroDB](https://introdb.app), which people
-  fill in together. When neither knows them, nothing is shown.
-- **The player matches the title:** it takes the same colours from the artwork as the loading screen,
-  and shows the film's or series' logo at the top left. Dark logos are made brighter,
-  and a title whose add-on names no logo gets the one for its IMDb number.
-- The shades over dark pictures fade without visible lines.
-
-## What's new in 1.5.3
-
-- **Usenet streams:** with an addon that supports it and your own
-  Usenet account, the app downloads and plays them itself. By
-  [arvkmr](https://github.com/arvkmr).
-- **Fixed a crash:** signed in, the app closed at 70% of the first episode you watched of a
-  series. Found and fixed by [arvkmr](https://github.com/arvkmr).
-- **Marking an episode as watched (△) reaches your Stremio account,** so your other devices show
-  it too, and the episode list now shows the button. An episode watched on another device can be unmarked with one press.
-- Your watched episodes in the account can no longer be overwritten when your library could not
-  be loaded.
-- The first jump in a video (L1, R1) no longer sends the bar to the end for a moment,
-  and the loading circle no longer says "-1%" as it goes away.
-- The Options button no longer opens the search; on a Continue Watching card it still opens its options.
-- Long lists, such as the genres in Discover, scroll with the selection.
-- **Search:** what you type shows in the search bar as you type it, and △ opens the search from
-  every main screen, also when the menu on the left is selected.
-- Playing many videos in a row uses up less of the console's memory for threads.
-
-## What's new in 1.5.2
-
-- **Thai is readable now.** Vowels and tone marks sit where they belong, also two on one letter;
-  before, they were drawn on top of each other. The work of
-  [ChillQuant](https://github.com/ChillQuant).
-- Old subtitle files without a language are recognized better: Thai ones are read as Thai, and
-  German ones are no longer taken for Greek.
-
-## What's new in 1.5.1
-
-- **Fixed: a video could freeze at the very end,** and the next episode did not start. It
-  happened when the sound of a file ends a little before its picture, which is common. Thanks
-  to [CandyIsaChad](https://github.com/CandyIsaChad), who found and fixed it.
-- An episode that was about to start no longer starts after you have opened another title.
-
-## What's new in 1.5
-
-- **Choose the add-on and the quality** right above the streams. □ opens the add-ons, △ the
-  quality. The lists are made from your own add-ons and what they found, with the number of
-  streams each has, and your choice is kept for the next title.
-- **The page of a film or series is redesigned:** the title's own logo, its picture, and for an
-  episode that episode's own description.
-- **Colours from the artwork.** The page and the loading screen take their colour from the
-  wallpaper and the logo of what you are watching.
-- **The loading screen** keeps the blurred wallpaper of the page before it.
-- **The streaming server is decided in Settings only.** "Play with server" (□) is gone: once a
-  server is set, torrents play through it, and "Play torrents with" switches back to the
-  console. The app no longer asks a server to convert videos.
-- **Fixed:** the subtitles message stayed on screen after leaving the loading screen.
-- **The log no longer contains private links.** Web addresses are cut to the name of the site,
-  because those of add-ons and debrid services can carry your personal key. If you share a log
-  from an older version, remove them first.
-
-## What's new in 1.4
-
-- **Stremio no longer reserves 19 GB.** It now asks the console for about 0.6 GB. Torrents and
-  direct links are kept in memory while you watch, not on the console's storage.
-- **"Free up storage".** The console keeps the old 19 GB reserved after an update, so the app
-  offers to give it back when it starts. It closes for about half a minute and keeps your
-  settings and sign-in. The app's place on the home screen and its play time can reset. This
-  needs [ShadowMountPlus](https://github.com/drakmor/ShadowMountPlus); without it, delete the
-  app and install it again, then sign in.
-- **Faster direct links** (Real-Debrid, Torbox...): they download faster and load up to 1 GB
-  ahead, so high-bitrate 4K films buffer less.
-- **Torrents start faster,** and slow peers hold up the start less.
-- **The loading screen shows real progress** towards the moment the video starts.
-- **Updates and "Free up storage" cure a stuck ShadowMountPlus,** which could stop the app from
-  starting after it was closed and opened again quickly.
-- **Releases are built by GitHub from this repository.** To check a download:
-  `gh attestation verify PPSA77711.zip --repo Sp9nky/unofficial-stremio-ps5-port`
-
-## What's new in 1.3.1
-
-- **The player is redesigned.** A row of round buttons under the timeline: start over, back
-  and forward 10 seconds, pause, next episode, sound and subtitles.
-- **Move through a video with the left stick.** A flick is 10 seconds, holding it goes faster
-  and faster, and letting go jumps there. L1 and R1 still jump one minute.
-- **△ opens the sound menu, □ the subtitle menu.** Subtitle size and timing are beside the
-  list, one press to the right.
-- **Changed buttons:** D-pad left and right now move between the buttons, L2 and R2 no longer
-  change the subtitle timing, and L3 no longer goes back to the start.
-- **Only a `.zip` from now on.** On 1.3, update from inside the app. On 1.2 or older, update
-  to 1.3 first: older versions can only install an `.ffpfsc`, and 1.3 is the last one with it.
-
-## What's new in 1.3
-
-- **Releases are now a `.zip` of the app folder** (`PPSA77711.zip`), which ProsperoStore
-  can install. 1.3 also has the `.ffpfsc` image, for the last time, so that 1.2 and older
-  can update to it from inside the app.
-- **In-app updates now install from the `.zip`.** Updating replaces the old `.ffpfsc` image
-  with a folder, and keeps the previous version in `/data/stremio-update/`.
-
-## What's new in 1.2
-
-- **A crash on HLS streams is fixed.** Streams that arrive as an HLS playlist (`.m3u8`), such
-  as live broadcasts and recordings from some addons (a Kick addon, for example), made the app
-  close a moment after they started. They play now, live ones and recorded ones, and you can
-  seek in a recording. Reported in [issue #7](https://github.com/Sp9nky/unofficial-stremio-ps5-port/issues/7).
-
-## What's new in 1.1
-
-- **Real HDR, fixed, and automatic.** While an HDR10 or HLG video plays on a screen that
-  reports HDR, it goes out as real HDR instead of being squeezed into SDR, and the interface
-  stays at normal white on top. When the video ends, the screen goes back to normal. On a
-  screen that doesn't report HDR (an SDR monitor, for example) nothing changes: its colours stay
-  as they are, and HDR video is converted to normal colours. There is no HDR setting to turn
-  on or off. It needs an HDR screen and the PS5's own HDR setting at **On When Supported**
-  (Settings, Screen and Video, Video Output). The screen may blink for a moment when an HDR
-  video starts and when it ends. If you update from an older version, delete the old image,
-  wait a few seconds, then copy the new one so the console reads the app's HDR flags. Dolby
-  Vision profile 8 plays its HDR10 picture; profile 5 files (no HDR10 picture inside) are
-  flagged on screen and can show wrong colours. The green picture some 10-bit files had is
-  gone too.
-- **Real-Debrid and Torbox, fixed.** Streams from debrid addons (set up with your
-  Real-Debrid key) now play straight from the debrid service and show **[RD+]** before
-  their name in the list. For Torbox, connect it in **Settings, Torbox** (you get a
-  code to approve on your phone) and it resolves torrents for you. Without a debrid key
-  nothing changes. Playback no longer stops when a piece of a stream fails, it just tries again.
-- **Sign-in screen.** If nobody is signed in, the app opens on a sign-in screen (QR code, link
-  and code) instead of an empty Home. **Continue without account** skips it.
-- **Profiles.** One Stremio account per person on the same console, each with its own library,
-  Continue Watching, addons and settings. With more than one profile, **Who's watching?**
-  opens first; **Settings, Change profile** opens it any time.
-- **Updates from inside the app.** Stremio checks GitHub when it starts (and in **Settings,
-  Check for updates**), downloads the new version with a progress bar, checks it and replaces
-  its own image. It needs a payload loader on port 9021 and the image in `/data/homebrew`; the
-  old image is kept as `PPSA77711.ffpfsc.old` and the steps go to `/data/stremio-update.log`.
-- **Audio and subtitles.** Videos start with the English audio track (the best English one,
-  never a commentary); change the order in **Settings, Audio languages**, or type `-` to use
-  the file's own default. Subtitles in your language turn on by themselves (**Settings,
-  Subtitle languages**; **Subtitles on automatically** switches it off), and the message that
-  names them now shows at the top of the loading screen. Arabic no longer shows backwards, and
-  Hebrew, Thai, Japanese, Chinese and Korean subtitles now have fonts.
-- **Pictures load faster and the wallpaper changes smoothly** from title to title.
-  Posters and wallpapers start downloading during the boot animation, and the app waits for
-  the first ones before showing Home.
-- **Smoother dialogs**, refresh-rate matching for video (**Settings, Match refresh rate to
-  video**), and your watched episodes and progress go back to your Stremio account.
-
-## What's new in 1.0
-
-**A full redesign.** The whole interface is new: it keeps Stremio's look and is
-drawn on the console's GPU, at 4K when your TV supports it (1080p otherwise).
-
-And more besides the new look:
-
-- **Now in the Games section.** Stremio is a game-type title, so it shows up under
-  Games on the PlayStation home screen. It also gets all of the console's direct
-  memory (about 11 GB instead of about 2 GB), which the artwork and the video decoder
-  use.
-- **Hardware decoding reworked** for the new interface: the video goes from the
-  console's decoder to the GPU for display, and the player shows whether hardware
-  or software decoding is in use.
-- **Continue Watching picks up where you left off**: it plays the same episode with
-  the same stream, at the point where you stopped, and after a finished episode it
-  goes on to the next one.
-- **○ always takes you back**, all the way to the Board.
-- **The video pauses by itself** when you press the PS button.
-- **Faster, sharper pictures**: the app loads the posters and wallpapers before it
-  shows the home screen, and uses higher-resolution wallpapers where they exist.
-- **Soft interface sounds** when you move around, switch page or go back (turn them
-  off in Settings, **Interface sounds**).
-- **Search** opens the PS5's own keyboard, at the top right of the screen.
-- Everything of 0.3.x is still here: the built-in torrent engine, direct links,
-  subtitles (including Arabic and Hebrew) and sign-in with a code.
-
-## What's new in 0.3.1
-
-- **Arabic subtitles fixed**: they showed as white boxes; they now show in
-  an Arabic font, right to left, with joined letters.
-
-## What's new in 0.3.0
-
-Fewer buffering stops:
-
-- **Long read-ahead on the console's storage**: the app now uses up to
-  16 GB of the PS5's storage. Built-in torrents keep a 6 GB cache and
-  download up to 3 GB (about a quarter of an hour of 4K) ahead of what
-  you're watching; streams from a streaming server or a direct link keep up
-  to 6 GB ahead.
-- **Six connections for streaming-server streams** too (before, only direct
-  links): one connection from a server measured 3-6 MB/s, six about 8 MB/s.
-- If a source is slower than the video itself (a torrent with few seeders),
-  it can still stop: pick a stream with more seeders or a smaller file.
-
-## What's new in 0.2.0
-
-- **Streams directly on the console**: a built-in torrent engine (trackers,
-  DHT, peer exchange) downloads just ahead of what you're watching, into a
-  rolling cache of up to 6 GB, and bans peers that send bad data.
-- **Hardware video decoding**: H.264, HEVC (8 and 10-bit) and VP9 up to 4K
-  decode on the PS5's own video hardware; other formats fall back to
-  software decoding.
-- **Real HDR**: HDR10 and HLG titles go out as HDR on a screen that reports HDR
-  (and are converted to normal colours on any other screen).
-- **Faster direct links**: big files are downloaded over several
-  connections at once.
-- **Smarter buffering**: the buffer adapts to the video's bitrate and to how
-  well the download keeps up, so playback stops less.
+What's new in each version: see the [releases](https://github.com/Sp9nky/unofficial-stremio-ps5-port/releases).
 
 ## Features
 
