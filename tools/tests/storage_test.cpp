@@ -24,6 +24,14 @@ int main(int argc, char **argv)
     for (const char *bad : {"", "x", "profiles/", "profiles/../x.json", "profiles/p1/a/b.json", "/etc/passwd", "profiles//x.json", "profiles/p1/x.bin"})
         assert(!S::valid_name(bad));
 
+    const std::string box = root + "/box-" + mode;
+    for (const char *d : {"", "/PPSA77711_000", "/PPSA77711_000/a", "/PPSA77711_000/a/b", "/PPSA77711_001", "/PPSA77711_002", "/PPSA77711_002/app0", "/PPSA77712_000"})
+        mkdir((box + d).c_str(), 0777);
+    std::ofstream(box + "/PPSA77711_001/file") << "x";
+    S::clear_leftovers(box, title, {box + "/PPSA77711_002/app0"});
+    assert(!sxu::is_dir(box + "/PPSA77711_000") && sxu::is_file(box + "/PPSA77711_001/file")); // a file is never taken
+    assert(sxu::is_dir(box + "/PPSA77711_002/app0") && sxu::is_dir(box + "/PPSA77712_000"));  // in use; another app
+
     std::string path;
     const std::string why = s.folder(title, &path);
     if (mode == "image")
@@ -42,7 +50,9 @@ int main(int argc, char **argv)
     assert(back.str() == files[1].second && !sxu::is_dir(app + "/restore.part"));
 
     if (mode == "stuck")
-        s.settle(title); // what an update does: frees it, too
+        assert(s.settle(title)); // what an update does: frees it, too
+    if (mode == "works")
+        assert(s.settle(title) && S::value(s.info(title), "mounted") == "false"); // "ready" only once it is put away
     assert(s.size(title) == 5000);
     bool removed = false;
     if (mode == "reopened") // the app started again and removed its copy

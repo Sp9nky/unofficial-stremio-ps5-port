@@ -31,6 +31,7 @@ struct Storage
     std::string console = "/system_tmp/shadowmount.sock"; // where the console tells ShadowMountPlus about starts
     int step_ms = 2000; // between two looks at how far the console is
     std::function<bool()> open = [] { return false; }; // is the app running? Then its mounts are in use
+    std::function<void()> tidy = [] {}; // clear_leftovers, on the console
     std::function<void(const std::string &)> log = [](const std::string &) {};
 
     // The answer's JSON, or nothing.
@@ -141,17 +142,62 @@ struct Storage
         return ok;
     }
 
-    // With the app closed: until ShadowMountPlus has put it away, helping it if it is stuck. Nothing to do without it.
-    void settle(const std::string &title) const
+    static void remove_empty(const std::string &path, dev_t disk)
     {
-        for (int i = 0; i < 12; ++i)
+        struct stat st; // something mounted is another disk: never step into it
+        if (lstat(path.c_str(), &st) != 0 || !S_ISDIR(st.st_mode) || st.st_dev != disk)
+            return;
+        if (DIR *d = opendir(path.c_str()))
         {
-            if (value(ask("scan", "{}"), "scan_deferred_reason") != "runtime_prepared")
-                return;
-            if (i == 7) // it needs about ten seconds when all is well
+            std::vector<std::string> inside;
+            while (const dirent *e = readdir(d))
+                if (std::strcmp(e->d_name, ".") != 0 && std::strcmp(e->d_name, "..") != 0 && (e->d_type == DT_DIR || e->d_type == DT_UNKNOWN))
+                    inside.push_back(path + "/" + e->d_name);
+            closedir(d);
+            for (const std::string &p : inside)
+                remove_empty(p, disk);
+        }
+        rmdir(path.c_str()); // never takes anything that holds a file
+    }
+
+    // The empty folders earlier runs left in the sandbox: while one is there, ShadowMountPlus waits ten seconds after the app has
+    // closed instead of one. Not where something is mounted: that one is in use.
+    static void clear_leftovers(const std::string &sandbox, const std::string &title, const std::vector<std::string> &mounts)
+    {
+        std::vector<std::string> found;
+        if (DIR *d = opendir(sandbox.c_str()))
+        {
+            while (const dirent *e = readdir(d))
+                if (std::strncmp(e->d_name, (title + "_").c_str(), title.size() + 1) == 0)
+                    found.push_back(sandbox + "/" + e->d_name);
+            closedir(d);
+        }
+        struct stat top;
+        if (lstat(sandbox.c_str(), &top) != 0)
+            return;
+        for (const std::string &path : found)
+            if (std::none_of(mounts.begin(), mounts.end(), [&](const std::string &m) { return (m + "/").compare(0, path.size() + 1, path + "/") == 0; }))
+                remove_empty(path, top.st_dev);
+    }
+
+    // With the app closed: until ShadowMountPlus has put it away, helping it if it is stuck. Nothing to do without it.
+    // False when it is still stuck, or at once when the app is open.
+    bool settle(const std::string &title) const
+    {
+        for (int i = 0, stuck = 0; i < 25; ++i)
+        {
+            if (open())
+                return false;
+            tidy();
+            const bool prepared = value(ask("scan", "{}"), "scan_deferred_reason") == "runtime_prepared";
+            // Still mounted for about ten seconds after the app has closed. Opening it then is what makes it stick.
+            if (!prepared && value(info(title), "mounted") != "true")
+                return true;
+            if (prepared && ++stuck == 8)
                 unstick(title);
             usleep(static_cast<useconds_t>(step_ms) * 1000);
         }
+        return false;
     }
 
     // The app's folder, if ShadowMountPlus can register it again from there. Otherwise why not.
@@ -249,6 +295,7 @@ struct Storage
                 wait();
                 continue;
             }
+            tidy();
             const std::string answer = ask("games/uninstall", "{\"title_id\":\"" + title + "\"}");
             log("uninstall: " + answer);
             *removed = value(answer, "status") == "0";

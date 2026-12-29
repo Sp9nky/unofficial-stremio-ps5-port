@@ -607,7 +607,7 @@ void Session::detail_load_streams(const std::string &video_id, const std::string
     {
         detail.streams_status = addons_loading_ ? "Addons are still loading." :
                                                   "None of your addons provide streams for this. Install a stream addon "
-                                                  "(for example Torrentio) in your Stremio account.";
+                                                  "in your Stremio account.";
         changed_ |= kDetail;
         return;
     }
@@ -733,7 +733,7 @@ void Session::detail_refresh_streams()
     else if (detail.streams.empty() && gone)
         detail.streams_status = "Your Usenet provider has none of the releases that were found: they have been taken down.";
     else if (detail.streams.empty())
-        detail.streams_status = "No streams found. Install a stream addon (for example Torrentio) in your Stremio account.";
+        detail.streams_status = "No streams found. Install a stream addon in your Stremio account.";
     else
         detail.streams_status.clear();
     changed_ |= kDetail;

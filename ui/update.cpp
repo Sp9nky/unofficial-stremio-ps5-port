@@ -21,7 +21,6 @@ void panel(hui::gfx::DrawList &list, const Rect &r, float radius)
     list.bordered_rect(r, radius, Color::rgb(0x0d0b16, 0.995f), 1.5f, theme::hairline);
 }
 
-// A button: the primary one is violet, the others are plain; the one under the cursor has the white ring.
 // A button's body; `weight` (0..1) is how close the cursor's ring is. The ring itself is drawn once, gliding.
 void button(hui::gfx::DrawList &list, const Env &env, const Rect &r, const char *label, bool primary, float weight, Color ink)
 {
@@ -29,9 +28,14 @@ void button(hui::gfx::DrawList &list, const Env &env, const Rect &r, const char 
     text(list, env.fonts.semibold, label, r.cx(), r.cy() + 11.0f, 30.0f, ink, Align::center);
 }
 
-void ring(hui::gfx::DrawList &list, const Rect &r, bool primary)
+// The light around the cursor, under the buttons: over them it would tint their labels.
+void glow(hui::gfx::DrawList &list, const Rect &r, bool primary)
 {
     list.glow(r, 26.0f, 22.0f, theme::accent.with_alpha(primary ? 0.42f : 0.30f));
+}
+
+void ring(hui::gfx::DrawList &list, const Rect &r)
+{
     list.bordered_rect(r, 26.0f, Color::rgb(0xffffff, 0.0f), 3.0f, Color::rgb(0xffffff));
 }
 
@@ -89,112 +93,133 @@ void draw_update(hui::gfx::DrawList &list, const Env &env, const UpdateState &s,
                         : s.phase == Phase::closing      ? "Updating"
                         : s.phase == Phase::failed       ? "The update did not finish"
                                                          : "You are up to date";
-    // Which pieces this state has decides the height.
-    std::vector<std::string> notes = s.notes;
-    if (s.storage)
-        notes = {"This version needs less than 1 GB of it.", "Stremio closes and leaves the home screen for a moment,",
-                 "then comes back by itself. You stay signed in."};
-    if (notes.size() > 5)
-        notes.resize(5);
+    const bool failed = s.phase == Phase::failed;
+    const hui::gfx::Font &regular = *env.fonts.regular.font;
+    constexpr float kLogo = 92.0f, kText = kLogo + 32.0f, kInner = kW - 2.0f * kPad;
+    // The line under the title: what it is about, in every state at the same place.
+    const std::string about = s.phase == Phase::offer          ? (s.storage ? "Stremio keeps " + s.size + " of your console's storage" : "Version " + s.version + ", " + s.size)
+                              : s.phase == Phase::downloading  ? "Version " + s.version
+                              : s.phase == Phase::installing   ? (s.storage ? "Making a safe copy first" : "Checking the new version")
+                              : s.phase == Phase::closing      ? "Stremio closes now and opens again by itself."
+                              : failed                         ? "Nothing was changed."
+                                                               : "Version " + s.current + " is the newest one.";
+    // What is new: whole points only, as many as fit in six lines. A line and whether a point starts there.
+    std::vector<std::pair<std::string, bool>> notes;
+    for (const std::string &note : s.storage ? std::vector<std::string>{"This version needs less than 1 GB of it.", "Stremio closes and opens again by itself.",
+                                                                        "You stay signed in."}
+                                             : s.notes)
+    {
+        const std::vector<std::string> wrapped = regular.wrap(note, 26.0f, kInner - 28.0f);
+        if (notes.size() + wrapped.size() > 6)
+            break;
+        for (std::size_t i = 0; i < wrapped.size(); ++i)
+            notes.emplace_back(wrapped[i], i == 0);
+    }
+    // What went wrong, then what to do about it.
+    std::vector<std::string> cause, advice;
+    if (failed)
+    {
+        const std::size_t end = s.message.find(". ");
+        cause = regular.wrap(s.message.substr(0, end == std::string::npos ? end : end + 1), 30.0f, kInner);
+        if (end != std::string::npos)
+            advice = regular.wrap(s.message.substr(end + 2), 26.0f, kInner);
+        cause.resize(std::min<std::size_t>(cause.size(), 3));
+        advice.resize(std::min<std::size_t>(advice.size(), 3));
+    }
     float body = 0.0f;
     switch (s.phase)
     {
     case Phase::offer:
-        body = 44.0f + (notes.empty() ? 0.0f : 20.0f + static_cast<float>(notes.size()) * 36.0f) + (s.test_build ? 56.0f : 0.0f) + 40.0f +
-               2.0f * kRow + kGap;
+        body = (notes.empty() ? 0.0f : 36.0f + static_cast<float>(notes.size()) * 38.0f) + (s.test_build ? 52.0f : 0.0f) + 40.0f + 2.0f * kRow + kGap;
         break;
-    case Phase::downloading:
+    case Phase::downloading: // one size for the three steps, so the window stays still from the first to the last
     case Phase::installing:
-        body = 40.0f + 12.0f + 44.0f;
-        break;
     case Phase::closing:
-        body = 40.0f + 36.0f * 3.0f;
+        body = 48.0f + 12.0f + 46.0f;
         break;
     case Phase::failed:
+        body = 36.0f + 42.0f * static_cast<float>(cause.size()) + (advice.empty() ? 0.0f : 10.0f + 38.0f * static_cast<float>(advice.size())) + 40.0f + kRow;
+        break;
     case Phase::current:
-        body = 40.0f + 36.0f * 2.0f + 40.0f + kRow;
+        body = 44.0f + kRow;
         break;
     }
-    const float h = kPad + 92.0f + 36.0f + body + kPad;
+    const float h = kPad + kLogo + body + kPad;
     const Rect r{(theme::kScreenW - kW) * 0.5f, (theme::kScreenH - h) * 0.5f - 34.0f, kW, h};
     list.push_opacity(t);
     list.push_transform(0.96f + 0.04f * t, r.cx(), r.cy(), 0.0f, (1.0f - t) * 12.0f);
     panel(list, r, 46.0f);
 
-    // The mark and the title.
+    // The mark, the title and what it is about.
     if (env.icons.logo != 0)
-        list.image(env.icons.logo, {r.x + kPad, r.y + kPad, 92.0f, 92.0f}, kFullUv, Color::rgb(0xffffff));
-    text(list, env.fonts.display, title, r.x + kPad + 92.0f + 32.0f, r.y + kPad + 62.0f, 42.0f, theme::ink, Align::left, -0.8f);
+        list.image(env.icons.logo, {r.x + kPad, r.y + kPad, kLogo, kLogo}, kFullUv, Color::rgb(0xffffff));
+    text(list, env.fonts.display, title, r.x + kPad + kText, r.y + kPad + 40.0f, 42.0f, theme::ink, Align::left, -0.8f);
+    text(list, env.fonts.regular, regular.fit(about, 28.0f, kInner - kText), r.x + kPad + kText, r.y + kPad + 84.0f, 28.0f, theme::ink_2);
 
-    const float x = r.x + kPad, w = kW - 2.0f * kPad;
-    float y = r.y + kPad + 92.0f + 36.0f;
+    const float x = r.x + kPad, w = kInner;
+    float y = r.y + kPad + kLogo;
     switch (s.phase)
     {
     case Phase::offer:
     {
-        text(list, env.fonts.semibold, s.storage ? "Stremio keeps " + s.size + " of your console's storage" : "Version " + s.version, x, y + 34.0f, 34.0f, theme::ink);
-        if (!s.storage)
-            text(list, env.fonts.regular, s.size, x + w, y + 34.0f, 26.0f, theme::ink_3, Align::right);
-        y += 44.0f;
         if (!notes.empty())
         {
-            y += 20.0f;
-            for (const std::string &line : notes)
+            y += 36.0f;
+            for (const auto &[line, first] : notes)
             {
-                text(list, env.fonts.regular, env.fonts.regular.font->fit(line, 26.0f, w), x, y + 26.0f, 26.0f, theme::ink_2);
-                y += 36.0f;
+                if (first)
+                    list.rounded_rect({x + 2.0f, y + 14.0f, 8.0f, 8.0f}, 4.0f, theme::accent_soft);
+                text(list, env.fonts.regular, line, x + 28.0f, y + 27.0f, 26.0f, theme::ink_2);
+                y += 38.0f;
             }
         }
         if (s.test_build)
         {
-            y += 20.0f;
-            text(list, env.fonts.regular, env.fonts.regular.font->fit("Test build: this installs the published release over it.", 24.0f, w), x,
-                 y + 24.0f, 24.0f, theme::accent_soft);
-            y += 36.0f;
+            text(list, env.fonts.regular, "Test build: this installs the published release over it.", x, y + 42.0f, 24.0f, theme::accent_soft);
+            y += 52.0f;
         }
         y += 40.0f;
         const float pos = std::clamp(s.pos >= 0.0f ? s.pos : static_cast<float>(s.selected), 0.0f, 1.0f);
+        const Rect at{x, y + pos * (kRow + kGap), w, kRow};
+        glow(list, at, pos < 0.5f);
         button(list, env, {x, y, w, kRow}, s.storage ? "Free it up now" : "Update now", true, 1.0f - pos, Color::rgb(0xffffff));
         button(list, env, {x, y + kRow + kGap, w, kRow}, "Later", false, pos, theme::ink_2);
-        ring(list, {x, y + pos * (kRow + kGap), w, kRow}, pos < 0.5f);
+        ring(list, at);
         hint(list, env, r.cx(), r.y + r.h + 62.0f, true, false, "");
         break;
     }
     case Phase::downloading:
     case Phase::installing:
-    {
-        const bool download = s.phase == Phase::downloading;
-        bar(list, {x, y + 40.0f, w, 12.0f}, s.progress, clock, !download);
-        const std::string left = download ? s.detail : std::string(s.storage ? "Making a safe copy first" : "Checking it, then putting it in place");
-        text(list, env.fonts.regular, left, x, y + 40.0f + 12.0f + 38.0f, 26.0f, theme::ink_2);
-        if (download && !s.left.empty())
-            text(list, env.fonts.regular, s.left, x + w, y + 40.0f + 12.0f + 38.0f, 26.0f, theme::ink_3, Align::right);
-        hint(list, env, r.cx(), r.y + r.h + 62.0f, false, download, "Cancel");
-        break;
-    }
     case Phase::closing:
     {
-        text(list, env.fonts.regular, "The app closes now.", x, y + 40.0f + 26.0f, 28.0f, theme::ink);
-        text(list, env.fonts.regular, s.storage ? "It leaves the home screen for a moment. A message" : "A message on the console says when the new version", x, y + 40.0f + 70.0f, 26.0f, theme::ink_2);
-        text(list, env.fonts.regular, s.storage ? "on the console says when you can open it again." : "is in place. Then open Stremio again.", x, y + 40.0f + 106.0f, 26.0f, theme::ink_2);
+        const bool download = s.phase == Phase::downloading, closing = s.phase == Phase::closing;
+        bar(list, {x, y + 48.0f, w, 12.0f}, s.progress, clock, s.phase == Phase::installing);
+        const float base = y + 48.0f + 12.0f + 40.0f;
+        text(list, env.fonts.regular, closing ? "You don't need to press anything." : download ? s.detail.c_str() : "This takes a few seconds.", x, base, 26.0f, theme::ink_2);
+        text(list, env.fonts.regular, closing ? (s.storage ? "about half a minute" : "a few seconds") : download ? s.left.c_str() : "", x + w, base, 26.0f, theme::ink_3,
+             Align::right);
+        hint(list, env, r.cx(), r.y + r.h + 62.0f, false, download, "Cancel");
         break;
     }
     case Phase::failed:
     case Phase::current:
     {
-        const bool failed = s.phase == Phase::failed;
-        std::vector<std::string> lines = env.fonts.regular.font->wrap(
-            failed ? s.message + " Nothing was changed." : "Version " + s.current + " is the newest one.", 26.0f, w);
-        if (lines.size() > 2)
-            lines.resize(2);
-        float ly = y + 40.0f + 26.0f;
-        for (const std::string &line : lines)
+        y += 36.0f;
+        for (const std::string &line : cause)
         {
-            text(list, env.fonts.regular, line, x, ly, 26.0f, failed ? Color::rgb(0xff8585) : theme::ink_2);
-            ly += 36.0f;
+            text(list, env.fonts.regular, line, x, y + 31.0f, 30.0f, theme::ink);
+            y += 42.0f;
         }
-        button(list, env, {x, r.y + r.h - kPad - kRow, w, kRow}, "Close", false, 1.0f, theme::ink);
-        ring(list, {x, r.y + r.h - kPad - kRow, w, kRow}, false);
+        y += 10.0f;
+        for (const std::string &line : advice)
+        {
+            text(list, env.fonts.regular, line, x, y + 27.0f, 26.0f, theme::ink_2);
+            y += 38.0f;
+        }
+        const Rect at{x, r.y + r.h - kPad - kRow, w, kRow};
+        glow(list, at, false);
+        button(list, env, at, "Close", false, 1.0f, theme::ink);
+        ring(list, at);
         hint(list, env, r.cx(), r.y + r.h + 62.0f, true, false, "");
         break;
     }

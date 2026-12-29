@@ -291,6 +291,8 @@ class Session
     void update_start();
     void update_poll();
     void restore_settings();
+    void welcome();           // after an update or freeing the storage: says so, once
+    std::string welcome_;
     void storage_check();
     void storage_start();
     std::uint64_t storage_size_ = 0; // to ask about: what the console has set aside for the app

@@ -878,6 +878,7 @@ void Session::update(float dt, const Cursor &cursor)
     if (boot_done_ && !update_checked_)
     {
         update_checked_ = true;
+        welcome();
         update_check(false); // once per start, silent unless a version is waiting
         storage_check();
     }

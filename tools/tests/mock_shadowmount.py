@@ -7,7 +7,7 @@ app, store = root + "/homebrew/PPSA77711", root + "/download/PPSA77711"
 os.makedirs(app); os.makedirs(store)
 open(app + "/eboot.bin", "w").write("app")
 open(store + "/download0.dat", "w").write("x" * 5000)
-state = {"installed": True, "refused": 0, "scans": 0, "stuck": mode.startswith("stuck")}
+state = {"installed": True, "refused": 0, "scans": 0, "stuck": mode.startswith("stuck"), "mounted": 6 if mode == "works" else 0}
 
 
 def console():
@@ -32,8 +32,9 @@ class Api(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         route, answer = self.path.rsplit("/v1/", 1)[1], {"status": 0}
         if route == "games/info":
+            state["mounted"] -= 1  # for a while after the app has closed
             answer.update(path=app, title_id=body["title_id"], installed=state["installed"], can_uninstall=True, source_available=True,
-                          source_type="image" if mode == "image" else "folder", backport_path="")
+                          source_type="image" if mode == "image" else "folder", backport_path="", mounted=state["mounted"] > 0)
         elif route == "games/uninstall":
             state["refused"] += 1
             if state["stuck"]:

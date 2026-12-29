@@ -6,19 +6,17 @@
 
 #include "session.hpp"
 
+#include "helper_link.h"
 #include "http.h"
 #include "sha256.h"
 #include "version.hpp"
 #include "update_pick.h"
 #include "version_compare.h"
 
-#include <arpa/inet.h>
 #include <atomic>
 #include <cstdio>
 #include <mutex>
-#include <netinet/in.h>
 #include <sys/socket.h>
-#include <sys/time.h>
 #include <unistd.h>
 
 namespace sx
@@ -84,7 +82,7 @@ std::vector<std::string> note_lines(const std::string &body)
             clean += line[i];
         }
         clean = trim(clean);
-        if (!clean.empty())
+        if (!clean.empty() && !(out.empty() && starts_with(clean, "Version "))) // the window has that above it
             out.push_back(clean);
         if (out.size() >= 5)
             break;
@@ -92,36 +90,8 @@ std::vector<std::string> note_lines(const std::string &body)
     return out;
 }
 
-bool send_all(int fd, const void *data, std::size_t size)
-{
-    const char *p = static_cast<const char *>(data);
-    while (size > 0)
-    {
-        const ssize_t n = send(fd, p, size, 0);
-        if (n <= 0)
-            return false;
-        p += n;
-        size -= static_cast<std::size_t>(n);
-    }
-    return true;
-}
-
-bool read_line(int fd, std::string *out)
-{
-    out->clear();
-    for (;;)
-    {
-        char c;
-        const ssize_t n = recv(fd, &c, 1, 0);
-        if (n <= 0)
-            return false;
-        if (c == '\n')
-            return true;
-        if (out->size() > 600)
-            return false;
-        *out += c;
-    }
-}
+using helper::read_line;
+using helper::send_all;
 
 } // namespace
 
@@ -219,37 +189,12 @@ void Session::update_check(bool manual)
 namespace
 {
 
-// The payload loader, running the helper: a connection to it, or -1 and why.
-int start_helper(const std::string &elf, std::string *why)
+// Runs the helper and asks it something (src/helper_link.h).
+int ask_helper(const std::string &elf, const std::string &question, const char *expect, std::string *why)
 {
     std::string program;
-    if (!read_file(elf, program) || program.size() < 64)
-    {
-        *why = "The update helper is missing from the app.";
-        return -1;
-    }
-    const int fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (fd < 0)
-    {
-        *why = "No network connection could be opened.";
-        return -1;
-    }
-    timeval tv{60, 0};
-    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(9021);
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    if (connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) != 0)
-        *why = "The payload loader did not answer (port 9021). Is it running?";
-    // The loader reads the program, then hands the rest of this connection to it.
-    else if (!send_all(fd, program.data(), program.size()))
-        *why = "The update helper could not be started.";
-    else
-        return fd;
-    close(fd);
-    return -1;
+    read_file(elf, program);
+    return helper::ask(program, question, expect, why);
 }
 
 // The settings, as "profiles.json" and "profiles/<id>/<name>.json", the list of profiles first.
@@ -269,6 +214,20 @@ std::vector<std::string> settings_files(const std::string &root)
                     names.push_back(name);
             }
     return names;
+}
+
+// The settings as the helper takes them: "<name> <size>", then the file. The number of files, 0 when one can't be read.
+std::size_t pack_settings(const std::string &root, std::string *out)
+{
+    const std::vector<std::string> names = settings_files(root);
+    for (const std::string &name : names)
+    {
+        std::string data;
+        if (!read_file(root + "/" + name, data))
+            return 0;
+        *out += name + " " + std::to_string(data.size()) + "\n" + data;
+    }
+    return names.size();
 }
 
 } // namespace
@@ -294,17 +253,14 @@ void Session::restore_settings()
             }
         }
         dlog("storage: %zu settings files put back", names.size());
+        welcome_ = "The storage is free. You are still signed in.";
     }
     // They hold the sign-in, so they don't stay in the app's folder. This sandbox may not write there: the helper does it.
     g_tasks.run([elf = base_dir_ + "/stremio-updater.bin"]() {
         std::string why;
-        const int fd = start_helper(elf, &why);
+        const int fd = ask_helper(elf, std::string("SXC1\n") + kTitleId + "\n", "removed", &why);
         if (fd < 0)
             return dlog("storage: the kept settings stay for now: %s", why.c_str());
-        const std::string text = std::string("SXC1\n") + kTitleId + "\n";
-        send_all(fd, text.data(), text.size());
-        std::string line;
-        read_line(fd, &line); // it closes the connection when it is done
         close(fd);
     });
 }
@@ -350,35 +306,40 @@ void Session::storage_start()
             job->error = why;
             job->phase = UpdateJob::failed;
         };
-        const std::vector<std::string> names = settings_files(root);
-        std::string text = std::string("SXF1\n") + kTitleId + "\n" + std::to_string(pid) + "\n" + std::to_string(names.size()) + "\n";
-        for (const std::string &name : names)
-        {
-            std::string data;
-            if (!read_file(root + "/" + name, data))
-                return fail("Your settings could not be read.");
-            text += name + " " + std::to_string(data.size()) + "\n" + data;
-        }
-        if (names.empty())
+        std::string files;
+        const std::size_t count = pack_settings(root, &files);
+        if (count == 0)
             return fail("Your settings could not be read.");
+        const std::string text = std::string("SXF1\n") + kTitleId + "\n" + std::to_string(pid) + "\n" + std::to_string(count) + "\n" + files;
         std::string why, line;
-        const int fd = start_helper(elf, &why);
+        const int fd = ask_helper(elf, text, "saved", &why);
         if (fd < 0)
             return fail(why);
-        if (!send_all(fd, text.data(), text.size()) || !read_line(fd, &line) || line != "saved")
-        {
-            close(fd);
-            return fail(starts_with(line, "fail ") ? line.substr(5) : "The helper did not answer.");
-        }
         if (!send_all(fd, "apply\n", 6) || !read_line(fd, &line) || line != "applying")
         {
             close(fd);
-            return fail("The helper stopped.");
+            return fail("It stopped before it began. Please try again.");
         }
         // The connection stays open until the app has closed: the helper is waiting for that.
         job->closing_since = now_seconds();
         job->phase = UpdateJob::closing;
     });
+}
+
+void Session::welcome()
+{
+    const std::string path = data_dir_ + "/version";
+    std::string before;
+    (void)read_file(path, before);
+    if (before != kAppVersion)
+    {
+        if (!before.empty() && welcome_.empty())
+            welcome_ = std::string("Stremio was updated to version ") + kAppVersion;
+        write_file(path, kAppVersion);
+    }
+    if (!welcome_.empty())
+        say(welcome_, 6.0);
+    welcome_.clear();
 }
 
 void Session::update_start()
@@ -403,23 +364,13 @@ void Session::update_start()
             job->phase = UpdateJob::failed;
         };
         std::string why;
-        const int fd = start_helper(elf, &why);
-        if (fd < 0)
-            return fail(why);
         char head[900];
         std::snprintf(head, sizeof(head), "SXU2\n%s\n%ld\n%llu\n%s\n%s\n", kTitleId, pid, static_cast<unsigned long long>(offer.size),
                       offer.sha256.c_str(), offer.version.c_str());
+        const int fd = ask_helper(elf, head, "ready", &why);
+        if (fd < 0)
+            return fail(why);
         std::string line;
-        if (!send_all(fd, head, std::strlen(head)) || !read_line(fd, &line))
-        {
-            close(fd);
-            return fail("The update helper did not answer.");
-        }
-        if (line != "ready")
-        {
-            close(fd);
-            return fail(starts_with(line, "fail ") ? line.substr(5) : "The update helper refused the update.");
-        }
         job->phase = UpdateJob::downloading;
         Sha256 hash;
         std::uint64_t received = 0;
@@ -457,24 +408,24 @@ void Session::update_start()
         if (!flush() || lost)
         {
             close(fd);
-            return fail("The update helper stopped.");
+            return fail("The update stopped. Please try again.");
         }
         if (!r.ok() || received != offer.size || hash.finish() != offer.sha256)
         {
             close(fd);
-            return fail(!r.ok() ? "The download failed (" + r.describe() + ")." : "The download does not match the release's checksum.");
+            return fail(!r.ok() ? "The download failed (" + r.describe() + ")." : "The download arrived damaged. Please try again.");
         }
         const unsigned char end[4] = {0, 0, 0, 0};
         job->phase = UpdateJob::installing;
         if (!send_all(fd, end, 4) || !read_line(fd, &line))
         {
             close(fd);
-            return fail("The update helper stopped.");
+            return fail("The update stopped. Please try again.");
         }
         if (line != "staged")
         {
             close(fd);
-            return fail(starts_with(line, "fail ") ? line.substr(5) : "The update could not be prepared.");
+            return fail(starts_with(line, "fail ") ? line.substr(5) : "The new version could not be prepared. Please try again.");
         }
         if (job->cancel)
         {
@@ -486,7 +437,7 @@ void Session::update_start()
         if (!send_all(fd, "apply\n", 6) || !read_line(fd, &line) || line != "applying")
         {
             close(fd);
-            return fail("The update helper did not start the swap.");
+            return fail("The update could not be started. Please try again.");
         }
         // The connection stays open until the app has closed: the helper is waiting for that.
         job->closing_since = now_seconds();
@@ -537,8 +488,9 @@ void Session::update_poll()
             update_dialog.phase = UpdateState::Phase::closing;
             cue(hui::audio::Cue::saved);
         }
-        // The message is on screen for a moment, then the app closes; the helper takes over.
-        if (now - job.closing_since > 2.0)
+        update_dialog.progress = static_cast<float>(std::min(1.0, (now - job.closing_since) / 4.6)); // full as it closes
+        // The message is on screen long enough to read, then the app closes; the helper takes over.
+        if (now - job.closing_since > 5.0)
         {
             save_prefs();
             save_progress();
