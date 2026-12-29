@@ -266,12 +266,13 @@ void fit_square(const std::vector<unsigned char> &src, int w, int h, int size, s
                     static_cast<std::size_t>(fw) * 4);
 }
 
-// A title's logo without its empty borders, as large as it fits in kLogoW x kLogoH, at the bottom centre. False when there
-// is nothing to see, or it is so dark that it could not be read on the page (then the name is written instead).
-bool fit_logo(const std::vector<unsigned char> &src, int w, int h, std::vector<unsigned char> &out)
+// A title's logo without its empty borders, as large as it fits in kLogoW x kLogoH, at the bottom centre. A dark one
+// could not be read on the page: `src` is made brighter, and white when it is only black lettering (Severance's). False
+// when there is nothing to see, or only a black box (then the name is written instead).
+bool fit_logo(std::vector<unsigned char> &src, int w, int h, std::vector<unsigned char> &out)
 {
     int x0 = w, y0 = h, x1 = -1, y1 = -1;
-    double light = 0, bright = 0, solid = 0;
+    double light = 0, bright = 0, solid = 0, colour = 0;
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x)
         {
@@ -283,10 +284,29 @@ bool fit_logo(const std::vector<unsigned char> &src, int w, int h, std::vector<u
             light += p[3] * l;
             bright += l > 95.0 ? p[3] : 0;
             solid += p[3];
+            colour += p[3] * static_cast<double>(std::max({p[0], p[1], p[2]}) - std::min({p[0], p[1], p[2]}));
         }
     // (Dune's is mostly a black disc, and still reads well: a fifth of it is bright.)
-    if (x1 < x0 || (light / solid < 60.0 && bright / solid < 0.2))
+    if (x1 < x0)
         return false;
+    const auto brighten = [&](double gain) {
+        for (std::size_t i = 0; i < src.size(); ++i)
+            if (i % 4 != 3)
+                src[i] = static_cast<unsigned char>(std::min(255.0, src[i] * gain));
+    };
+    if (light / solid < 60.0 && bright / solid < 0.2)
+    {
+        const double full = solid / (255.0 * (x1 - x0 + 1) * (y1 - y0 + 1)); // of its box: a filled one would become a white block
+        if (colour / solid > 14.0) // dark red, brown: the same colour, brighter
+            brighten(std::min(4.0, 130.0 / (light / solid)));
+        else if (full > 0.75)
+            return false;
+        else
+            for (std::size_t i = 0; i < src.size(); i += 4)
+                src[i] = src[i + 1] = src[i + 2] = 255;
+    }
+    else if (light / solid < 120.0 && colour / solid < 20.0) // grey (The Witcher's): brighter, with its shading
+        brighten(190.0 / (light / solid));
     const float sw = static_cast<float>(x1 - x0 + 1), sh = static_cast<float>(y1 - y0 + 1);
     const float scale = std::min(static_cast<float>(kLogoW) / sw, static_cast<float>(kLogoH) / sh);
     const int fw = std::clamp(static_cast<int>(sw * scale), 1, kLogoW), fh = std::clamp(static_cast<int>(sh * scale), 1, kLogoH);
@@ -390,7 +410,7 @@ const char *suffix(ArtKind kind)
     case ArtKind::wall:
         return "w";
     case ArtKind::logo:
-        return "l2"; // (l: the first ones, at the left)
+        return "l3"; // (l: the first ones, at the left; l2: before grey and black ones were made brighter)
     case ArtKind::blur:
         return "s";
     case ArtKind::swatch:

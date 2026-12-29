@@ -128,7 +128,9 @@ void main()
 {
     float px = 1.0 / u_viewport.x; // virtual units per output pixel
     float shape = floor(v_params.w + 0.5);
-    vec4 fill = mix(v_top, v_bottom, v_t);
+    // A shade that fades to nothing does so softly: a straight ramp ends in a visible line.
+    bool shade = v_top.rgb == v_bottom.rgb && v_top.a != v_bottom.a && min(v_top.a, v_bottom.a) == 0.0;
+    vec4 fill = mix(v_top, v_bottom, shade ? smoothstep(0.0, 1.0, v_t) : v_t);
     vec4 color;
     if (shape == 0.0)
     {
@@ -242,6 +244,9 @@ void main()
     }
     if (color.a <= 0.0)
         discard;
+    // Noise of half a step of the screen's 8 bits, whatever the opacity: slow gradients over dark pictures show no bands.
+    if (v_top != v_bottom)
+        color.rgb += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / (255.0 * max(color.a, 0.02));
     frag_color = color;
 }
 )";

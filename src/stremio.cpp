@@ -165,6 +165,12 @@ bool fetch_addon(const std::string& url, Addon& out, std::string& err, const std
 // ---------------------------------------------------------------------------
 // Metadata
 
+std::string logo_url(const json& j) {
+	const std::string logo = jstr(j, "logo"), id = jstr(j, "id", jstr(j, "imdb_id"));
+	if (!logo.empty() || !starts_with(id, "tt") || id.size() < 9 || id.find_first_not_of("0123456789", 2) != std::string::npos) return logo;
+	return "https://images.metahub.space/logo/medium/" + id + "/img";
+}
+
 Meta parse_meta(const json& j) {
 	Meta m;
 	m.id = jstr(j, "id", jstr(j, "imdb_id"));
@@ -172,7 +178,7 @@ Meta parse_meta(const json& j) {
 	m.name = jstr(j, "name");
 	m.poster = jstr(j, "poster");
 	m.background = jstr(j, "background");
-	m.logo = jstr(j, "logo");
+	m.logo = logo_url(j);
 	m.description = jstr(j, "description");
 	m.release_info = jstr(j, "releaseInfo", jstr(j, "year"));
 	m.year = m.release_info;

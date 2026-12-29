@@ -406,6 +406,8 @@ class Session
     void watch_load_addon_subtitles();
     void watch_auto_subtitles();
     void watch_next_episode();
+    void watch_find_skips(); // asks IntroDB about the episode
+    void watch_take_offer(bool take);
     void upload_video();
     void torrent_stats_start(const std::string &url, const std::string &info_hash);
     void torrent_stats_poll();
@@ -558,6 +560,13 @@ class Session
     mutable std::string d_bits_src_;
     mutable watched::Bits d_bits_;
     bool hdr_scanout_ = false;
+    SkipOffers w_offers_;
+    bool w_look_done_ = false; // the player has its colours and logo
+    SkipTimes w_introdb_;
+    bool w_skips_dirty_ = false;
+    double w_offer_tick_ = 0;
+    double w_intro_seen_ = -1; // when its button was last up
+    std::string w_next_thumb_; // the next episode's picture
     bool w_started_ = false, w_menu_built_ = false, w_auto_sub_done_ = false, w_heavy_warned_ = false, w_colour_warned_ = false;
     bool w_menu_dirty_ = false;
     double w_stats_at_ = 0, w_stats_logged_ = 0;

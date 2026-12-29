@@ -67,6 +67,19 @@ watch it, all with the DualSense.
 
 The titles and artwork in these pictures are invented (made by `tools/preview`).
 
+## What's new in 1.6
+
+- **Skip intro:** in a series, a button appears when the intro starts. ✕ skips it.
+- **Next episode:** when the credits start, a card offers the next episode. ✕ plays it, ○ hides the
+  card so you can keep watching. Nothing is skipped by itself, and Settings can turn both off.
+  With the player's buttons open they sit above the bar: D-pad up and down go there and back.
+- The times come from the video's own chapters, or from [IntroDB](https://introdb.app), which people
+  fill in together. When neither knows them, nothing is shown.
+- **The player matches the title:** it takes the same colours from the artwork as the loading screen,
+  and shows the film's or series' logo at the top left. Dark logos are made brighter,
+  and a title whose add-on names no logo gets the one for its IMDb number.
+- The shades over dark pictures fade without visible lines.
+
 ## What's new in 1.5.3
 
 - **Usenet streams:** with an addon that supports it (AIOStreams, for example) and your own
@@ -447,6 +460,8 @@ Thank you to everyone who helps to make this app better:
 Licensed under the [GNU GPL v3.0](LICENSE). This app stands on the work of many
 developers; thank you to all of them:
 
+- **[IntroDB](https://introdb.app)** and the people who fill it in: when intros and credits start
+  and end. The app asks it with an episode's IMDb number, season and episode, and nothing else.
 - **BlackBearReloaded**: [ps5-homebrew-ui](https://github.com/blackbearreloaded/ps5-homebrew-ui),
   the OpenGL interface toolkit this version is built on (renderer, controller
   input, text and shapes, runtime shims; vendored in `third_party/hui`), and its

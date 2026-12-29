@@ -17,6 +17,31 @@ int main()
 
     // The row of buttons skips "next episode" when there is none, both ways, and stops at its ends.
     assert(s.focus == kButtonPlay);
+    {
+        // "Skip intro" above the buttons
+        PlayerState o;
+        o.offer = PlayerState::Offer::skip_intro;
+        focus_offer(o, true);
+        assert(o.focus == kFocusOffer && offer_has_cross(o));
+        focus_move(o, 1);
+        assert(o.focus == kButtonPlay && !offer_has_cross(o)); // Cross pauses again
+        focus_offer(o, false);
+        assert(o.focus == kButtonPlay); // it does not take the cursor back
+        o.controls = false;
+        assert(offer_has_cross(o));
+        o.focus = kFocusOffer;
+        o.offer = PlayerState::Offer::none;
+        focus_offer(o, false);
+        assert(o.focus == kButtonPlay && !offer_has_cross(o));
+        o.offer = PlayerState::Offer::next_episode;
+        o.paused = true;
+        focus_offer(o, true);
+        assert(o.focus == kButtonPlay); // Cross goes on playing
+        o.paused = false;
+        o.focus = kButtonForward; // it was used to get to the credits
+        focus_offer(o, true);
+        assert(o.focus == kFocusOffer);
+    }
     focus_move(s, 1);
     focus_move(s, 1);
     assert(s.focus == kButtonAudio);

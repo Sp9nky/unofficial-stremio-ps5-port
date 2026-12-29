@@ -22,6 +22,7 @@ enum PlayerButton
     kButtonSubtitles,
     kButtonCount
 };
+constexpr int kFocusOffer = kButtonCount; // the cursor is on "Skip intro" or the next episode's card, above the buttons
 
 // The menu over each of the last two buttons (PlayerState::menu_column).
 enum PlayerTab
@@ -44,10 +45,31 @@ enum MenuSide
 
 inline void focus_move(PlayerState &s, int step)
 {
+    if (s.focus == kFocusOffer)
+    {
+        s.focus = kButtonPlay;
+        return;
+    }
     int next = s.focus + step;
     if (next == kButtonNext && !s.has_next)
         next += step;
     s.focus = std::clamp(next, 0, kButtonCount - 1);
+}
+
+// Keeps the cursor and the offer together. A new offer gets it, unless the film is paused: Cross goes on playing then.
+inline void focus_offer(PlayerState &s, bool is_new)
+{
+    const bool there = s.offer != PlayerState::Offer::none;
+    if (there && is_new && !s.paused)
+        s.focus = kFocusOffer;
+    else if (!there && s.focus == kFocusOffer)
+        s.focus = kButtonPlay;
+}
+
+// Whether Cross is for the offer.
+inline bool offer_has_cross(const PlayerState &s)
+{
+    return s.offer != PlayerState::Offer::none && (!s.controls || s.focus == kFocusOffer);
 }
 
 inline int menu_tracks(const PlayerState &s)

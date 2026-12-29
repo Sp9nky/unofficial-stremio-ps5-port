@@ -1,5 +1,6 @@
 #pragma once
 
+#include "skip_times.h"
 #include "pcm_out.h"
 
 #include <atomic>
@@ -75,6 +76,7 @@ public:
 	// Text subtitles inside the file (SRT/ASS/WebVTT/mov_text).
 	std::vector<Track> subtitle_tracks() const;
 	std::string embedded_subtitle(int stream, double t);
+	std::vector<Chapter> chapters() const;
 
 	// A picture to show: tightly packed RGBA at its display size, valid until the
 	// next present().
@@ -254,6 +256,7 @@ private:
 	// Subtitles inside the file
 	mutable std::mutex sub_m_;
 	std::map<int, std::vector<Cue>> embedded_;
+	std::vector<Chapter> chapters_;  // sub_m_
 
 	// Stats
 	std::atomic<int> dropped_{0}, decoded_{0}, shown_{0};

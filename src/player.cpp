@@ -185,6 +185,7 @@ void Player::open(const Options& opts, bool same_file) {
 	{
 		std::lock_guard<std::mutex> lock(sub_m_);
 		embedded_.clear();
+		chapters_.clear();
 	}
 	vq_.reset();
 	aq_.reset();
@@ -362,6 +363,15 @@ void Player::demux_run() {
 	}
 	if (fmt_->start_time != AV_NOPTS_VALUE) start_offset_ = double(fmt_->start_time) / AV_TIME_BASE;
 	if (fmt_->duration != AV_NOPTS_VALUE && fmt_->duration > 0) duration_ = double(fmt_->duration) / AV_TIME_BASE;
+	if (fmt_->nb_chapters > 0) {
+		std::lock_guard<std::mutex> lock(sub_m_);
+		for (unsigned i = 0; i < fmt_->nb_chapters; i++) {
+			const AVChapter* c = fmt_->chapters[i];
+			const AVDictionaryEntry* name = av_dict_get(c->metadata, "title", nullptr, 0);
+			chapters_.push_back({double(c->start) * av_q2d(c->time_base) - start_offset_, double(c->end) * av_q2d(c->time_base) - start_offset_, name ? name->value : ""});
+		}
+		dlog("player: %u chapters", fmt_->nb_chapters);
+	}
 
 	int vs = av_find_best_stream(fmt_, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
 	// The preferred language first (English unless Settings say otherwise), the best track within it, else FFmpeg's pick.
@@ -1478,6 +1488,11 @@ std::vector<Player::Track> Player::subtitle_tracks() const {
 }
 
 void Player::select_audio(int stream) { audio_switch_ = stream; }
+
+std::vector<Chapter> Player::chapters() const {
+	std::lock_guard<std::mutex> lock(sub_m_);
+	return chapters_;
+}
 
 std::string Player::embedded_subtitle(int stream, double t) {
 	std::lock_guard<std::mutex> lock(sub_m_);

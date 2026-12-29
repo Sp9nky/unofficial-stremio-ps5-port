@@ -197,10 +197,6 @@ void Session::play_stream(const ::Stream &st)
                            (v.title.empty() ? "" : "  \xC2\xB7  " + v.title);
             }
     }
-    else
-    {
-        subtitle = detail.title.year;
-    }
 
     // Resume where it was left.
     double start = 0;
@@ -216,7 +212,7 @@ void Session::play_stream(const ::Stream &st)
     const int gen = ++w_gen_;
     launch = LaunchState();
     launch.title = title;
-    launch.subtitle = subtitle;
+    launch.subtitle = subtitle.empty() ? detail.title.year : subtitle; // a film's year: here, not in the player
     launch.source = st.addon;
     {
         const Stream v = stream_view(st);
@@ -478,6 +474,7 @@ void Session::watch_start(const std::string &url, const std::vector<std::string>
     w_info_until_ = now_seconds() + kInfoSeconds;
     launch.stage = 1;
     watch_load_addon_subtitles();
+    watch_find_skips();
 }
 
 // ---------------------------------------------------------------------------
@@ -709,6 +706,7 @@ void Session::watch_update()
             w_sub_active_ += static_cast<int>(embedded.size());
         watch_auto_subtitles();
         w_menu_dirty_ = true;
+        w_skips_dirty_ = true;
     }
 
     const double pos = player_.position();
@@ -771,6 +769,32 @@ void Session::watch_update()
     const bool episodes_known = d_open_ && d_meta_loaded_ && d_item_.id == w_item_.id;
     playing.series = playing.has_next || (w_item_.type == "series" && !episodes_known);
     playing.controls = now < w_info_until_ || playing.paused || playing.menu || playing.scrub >= 0;
+    {
+        const bool free = w_started_ && !playing.menu && playing.scrub < 0 && !buffering && st == Player::State::Playing;
+        if (w_skips_dirty_ && w_menu_built_)
+        {
+            w_skips_dirty_ = false;
+            w_offers_.times = skip_times(player_.chapters(), w_introdb_, dur);
+            const SkipTimes &t = w_offers_.times;
+            dlog("skip: intro %.0f to %.0f s, credits at %.0f of %.0f s", t.intro_from, t.intro_to, t.credits, dur);
+        }
+        const PlayerState::Offer was = playing.offer;
+        const Offer o = prefs_.skip_buttons ? w_offers_.at(pos, playing.has_next, free, playing.controls, std::min(0.1, now - w_offer_tick_)) : Offer::None;
+        w_offer_tick_ = now;
+        playing.offer = o == Offer::Intro ? PlayerState::Offer::skip_intro : o == Offer::Next ? PlayerState::Offer::next_episode : PlayerState::Offer::none;
+        focus_offer(playing, was == PlayerState::Offer::none);
+        if (playing.offer == PlayerState::Offer::skip_intro && offer_has_cross(playing))
+            w_intro_seen_ = now;
+        if (playing.offer != was && playing.offer == PlayerState::Offer::next_episode)
+            for (const ::Video &v : d_meta_.videos)
+                if (v.id == next_episode_id())
+                {
+                    playing.next_number = "S" + std::to_string(v.season) + " E" + std::to_string(v.episode);
+                    playing.next_title = v.title.empty() ? "Episode " + std::to_string(v.episode) : v.title;
+                    w_next_thumb_ = v.thumbnail;
+                    playing.next_thumb = 0;
+                }
+    }
     if (playing.menu && w_menu_dirty_)
         watch_build_menu();
 
@@ -1245,11 +1269,21 @@ void Session::watch_input(const hui::InputFrame &in)
             watch_stop(false);
         return;
     }
+    // Pressed as the intro's button went away: still meant for it, not to pause.
+    const bool late = playing.offer == PlayerState::Offer::none && !playing.menu && playing.scrub < 0 && !w_offers_.dismissed && now_seconds() - w_intro_seen_ < 0.7;
+    if (in.is_pressed(Action::confirm) && (late || offer_has_cross(playing)))
+    {
+        if (late)
+            playing.offer = PlayerState::Offer::skip_intro;
+        return watch_take_offer(true);
+    }
+    if (playing.offer == PlayerState::Offer::next_episode && in.is_pressed(Action::back))
+        return watch_take_offer(false);
     const bool hidden = !playing.controls;
     if (in.pressed != 0 || in.nav != Direction::none)
         watch_show_info();
     if (hidden)
-        playing.focus = kButtonPlay;
+        playing.focus = playing.offer != PlayerState::Offer::none ? static_cast<int>(kFocusOffer) : kButtonPlay;
 
     // The same everywhere, menu or not.
     if (in.is_pressed(Action::touch))
@@ -1307,10 +1341,60 @@ void Session::watch_input(const hui::InputFrame &in)
         focus_move(playing, -1);
     else if (dpad && !hidden && in.nav == Direction::right)
         focus_move(playing, 1);
-    else if (dpad && !hidden && in.nav == Direction::up && playing.focus >= kButtonAudio)
+    else if (dpad && !hidden && in.nav == Direction::up && (playing.focus == kButtonAudio || playing.focus == kButtonSubtitles))
         watch_press(playing.focus);
+    else if (dpad && !hidden && in.nav == Direction::up && playing.offer != PlayerState::Offer::none)
+        playing.focus = kFocusOffer;
+    else if (dpad && !hidden && in.nav == Direction::down && playing.focus == kFocusOffer)
+        playing.focus = kButtonPlay;
     else if (dpad && !hidden && in.nav == Direction::down)
         w_info_until_ = 0;
+}
+
+// Skip intro, or the card of the next episode.
+void Session::watch_take_offer(bool take)
+{
+    const bool next = playing.offer == PlayerState::Offer::next_episode;
+    playing.offer = PlayerState::Offer::none;
+    w_offers_.dismissed = true;
+    focus_offer(playing, false);
+    if (!take)
+        return;
+    if (!next)
+    {
+        dlog("skip: intro, to %.0f s", w_offers_.times.intro_to);
+        w_intro_seen_ = -1;
+        watch_seek(std::max(w_offers_.times.intro_to, player_.position()));
+        return;
+    }
+    dlog("skip: credits, on to the next episode");
+    watch_save_progress(true, true); // as when it has played to the end
+    watch_stop(true);
+    watch_next_episode();
+}
+
+void Session::watch_find_skips()
+{
+    w_offers_ = SkipOffers();
+    w_look_done_ = false;
+    w_introdb_ = SkipTimes();
+    w_intro_seen_ = -1;
+    playing.offer = PlayerState::Offer::none;
+    const std::string url = prefs_.skip_buttons && w_item_.type == "series" ? introdb_url(w_video_id_) : "";
+    if (url.empty())
+        return;
+    const int gen = w_gen_;
+    bg<SkipTimes>(
+        [url]() {
+            const HttpResponse r = http_get(url, 10);
+            return r.ok() ? skip_from_introdb(json::parse(r.body, nullptr, false)) : SkipTimes();
+        },
+        [this, gen](SkipTimes &t) {
+            if (gen != w_gen_ || !watching)
+                return;
+            w_introdb_ = t;
+            w_skips_dirty_ = true;
+        });
 }
 
 void Session::watch_press(int button)

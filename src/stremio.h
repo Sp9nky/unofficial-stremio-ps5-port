@@ -66,6 +66,8 @@ struct Meta {
 };
 
 Meta parse_meta(const json& j);
+// The logo a title names, or else where the one for its IMDb number would be.
+std::string logo_url(const json& j);
 
 // What a debrid-aware addon says in a stream's "clientResolve": which service can turn it into a link (src/debrid.cpp).
 struct ClientResolve {

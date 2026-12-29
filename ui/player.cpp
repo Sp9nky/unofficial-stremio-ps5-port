@@ -116,6 +116,10 @@ constexpr float kTimelineX = 110.0f, kTimelineW = 1700.0f, kTimelineY = 858.0f, 
 constexpr int kMenuRows = 7; // tracks on screen; longer lists scroll
 constexpr float kRowH = 58.0f;
 constexpr float kMenuBottom = 808.0f, kMenuRight = 1810.0f;
+// "Skip intro" and the next episode: dark glass at the bottom right, clear of the edge (approved mock-up:
+// tools/mockups/skip.py, A). With the buttons up they rise above the timeline, in line with
+// its end.
+constexpr float kOfferRight = 1860.0f, kOfferIn = 50.0f, kOfferBottom = 984.0f, kOfferRise = 162.0f, kNextW = 660.0f;
 
 // The menu's left edge: the subtitles have a second column.
 float menu_left(const PlayerState &state)
@@ -152,8 +156,19 @@ void draw_outlined_text(hui::gfx::DrawList &list, const hui::ui::FontRef &font, 
     text(list, font, value, x, baseline, size, colour, align);
 }
 
+Color PlayerUi::shade(float alpha) const
+{
+    return hui::gfx::mix(palette_.deep, Color::rgb(0x000000), 0.35f).with_alpha(alpha);
+}
+
+Color PlayerUi::raised(float alpha) const
+{
+    return hui::gfx::mix(palette_.deep, palette_.light, 0.22f).with_alpha(alpha);
+}
+
 void PlayerUi::snap()
 {
+    palette_ = state.palette;
     controls_.snap(state.controls ? 1.0f : 0.0f);
     menu_.snap(state.menu ? 1.0f : 0.0f);
     menu_scroll_.snap(menu_first(state));
@@ -162,11 +177,14 @@ void PlayerUi::snap()
     focus_.snap(1.0f);
     paused_.snap(state.paused ? 1.0f : 0.0f);
     buffering_.snap(state.buffering >= 0 ? 1.0f : 0.0f);
+    skip_.snap(state.offer == PlayerState::Offer::skip_intro ? 1.0f : 0.0f);
+    next_.snap(state.offer == PlayerState::Offer::next_episode ? 1.0f : 0.0f);
 }
 
 void PlayerUi::update(float dt)
 {
     clock_ += dt;
+    palette_ = mix(palette_, state.palette, 1.0f - std::exp(-dt * 7.0f));
     controls_.target = state.controls ? 1.0f : 0.0f;
     controls_.update(dt, 16.0f);
     menu_.target = state.menu ? 1.0f : 0.0f;
@@ -189,15 +207,22 @@ void PlayerUi::update(float dt)
         buffered_percent_ = state.buffering; // stays while the circle fades out
     buffering_.target = state.buffering >= 0 ? 1.0f : 0.0f;
     buffering_.update(dt, 14.0f);
+    skip_.target = state.offer == PlayerState::Offer::skip_intro ? 1.0f : 0.0f;
+    skip_.update(dt, 16.0f);
+    next_.target = state.offer == PlayerState::Offer::next_episode ? 1.0f : 0.0f;
+    next_.update(dt, 16.0f);
 }
 
 void PlayerUi::draw_subtitle(hui::gfx::DrawList &list) const
 {
     if (state.line.empty())
         return;
-    // Subtitles rise out of the way of the controls, and aside for a menu: size and timing are judged by them.
-    const float aside = tween::smoothstep(menu_.value);
-    const float room = menu_left(state) - 30.0f - kTimelineX; // left of the menu
+    // Subtitles rise out of the way of the controls, and aside for what is at the right: a menu (size and timing are judged
+    // by them), "Skip intro" or the next episode.
+    const float aside = tween::smoothstep(std::max({menu_.value, next_.value, skip_.value}));
+    const float right = menu_.value > 0.01f && menu_.value >= std::max(next_.value, skip_.value) ? menu_left(state)
+                        : next_.value >= skip_.value ? kOfferRight - kOfferIn * controls_.value - kNextW : kOfferRight - kOfferIn * controls_.value - skip_width();
+    const float room = right - 30.0f - kTimelineX;
     const float raise = 156.0f * tween::smoothstep(controls_.value);
     std::vector<std::string> lines;
     for (std::size_t start = 0; start <= state.line.size();)
@@ -234,7 +259,7 @@ void PlayerUi::draw_button(hui::gfx::DrawList &list, int button) const
     const bool on = state.focus == button;
     // A film, or the last episode, has no next one to balance "start over", which goes to the left corner instead.
     const float x = button == kButtonRestart && !state.series ? 144.0f : kX[button], y = kButtonsY, r = button == kButtonPlay ? 42.0f : 34.0f;
-    const Color ink = on ? theme::ground : theme::ink, back = on ? Color::rgb(0xffffff) : Color::rgb(0x35323f, 0.9f);
+    const Color ink = on ? theme::ground : theme::ink, back = on ? Color::rgb(0xffffff) : raised(0.92f);
     list.circle(x, y, on ? r * (0.86f + 0.14f * focus_.value) : r, back);
     list.push_transform(0.78f, x, y, 0.0f, 0.0f); // the icons are drawn for a radius of 44
 
@@ -313,18 +338,37 @@ void PlayerUi::draw_scrub(hui::gfx::DrawList &list) const
 {
     const float at = kTimelineX + kTimelineW * static_cast<float>(std::clamp(state.scrub / std::max(1.0, state.duration), 0.0, 1.0));
     const Rect r{std::clamp(at - 130.0f, kTimelineX, kTimelineX + kTimelineW - 260.0f), kTimelineY - 160.0f, 260.0f, 126.0f};
-    list.rounded_rect(r, 16.0f, Color::rgb(0x14121a, 0.94f));
+    list.rounded_rect(r, 16.0f, shade(0.94f));
     text(list, env_.fonts.semibold, clock_text(state.scrub), r.cx(), r.y + 62.0f, 52.0f, theme::ink, Align::center);
     const long by = std::lround(state.scrub - state.position);
     const std::string amount = std::labs(by) < 60 ? std::to_string(std::labs(by)) + " s" : clock_text(static_cast<double>(std::labs(by)));
     text(list, env_.fonts.regular, (by < 0 ? "-" : "+") + amount, r.cx(), r.y + 104.0f, 28.0f, theme::ink_2, Align::center);
 }
 
+// The title at the top left: its logo, or its name, and the episode under it.
+void PlayerUi::draw_name(hui::gfx::DrawList &list) const
+{
+    const float x = kTimelineX, w = kTimelineW;
+    const bool logo = state.logo != 0 && state.logo_uv.w > 0.0f;
+    list.gradient_rect({0, 0, theme::kScreenW, logo ? 280.0f : 216.0f}, 0, shade(0.82f), shade(0.0f));
+    float under = 125.0f;
+    if (logo)
+    {
+        const float lw = state.logo_uv.w * 840.0f, lh = state.logo_uv.h * 225.0f, k = std::min(430.0f / lw, 112.0f / lh); // gl/art.cpp
+        list.image(state.logo, {x, 52.0f, lw * k, lh * k}, state.logo_uv, Color::rgb(0xffffff));
+        under = 52.0f + lh * k + 44.0f;
+    }
+    else
+        text(list, env_.fonts.semibold, env_.fonts.semibold.font->fit(state.title, 34.0f, w), x, 88.0f, 34.0f, theme::ink);
+    if (!state.subtitle.empty())
+        text(list, env_.fonts.regular, env_.fonts.regular.font->fit(state.subtitle, 25.0f, w), x, under, 25.0f, theme::ink_2);
+}
+
 void PlayerUi::draw_controls(hui::gfx::DrawList &list, float amount) const
 {
     list.push_opacity(amount);
-    list.gradient_rect({0, 600.0f, theme::kScreenW, 300.0f}, 0, Color::rgb(0x060509, 0.0f), Color::rgb(0x060509, 0.84f));
-    list.rounded_rect({0, 900.0f, theme::kScreenW, 180.0f}, 0, Color::rgb(0x060509, 0.84f));
+    list.gradient_rect({0, 600.0f, theme::kScreenW, 300.0f}, 0, shade(0.0f), shade(0.86f));
+    list.rounded_rect({0, 900.0f, theme::kScreenW, 180.0f}, 0, shade(0.86f));
 
     // The timeline. While moving through the film it also shows the way from here to there.
     const float x = kTimelineX, w = kTimelineW, y = kTimelineY;
@@ -335,7 +379,7 @@ void PlayerUi::draw_controls(hui::gfx::DrawList &list, float amount) const
     const float head = scrubbing ? static_cast<float>(std::clamp(state.scrub / duration, 0.0, 1.0)) : played;
     list.rounded_rect({x, y, w, 8.0f}, 4.0f, Color::rgb(0xffffff, 0.22f));
     list.rounded_rect({x, y, w * std::max(ready, played), 8.0f}, 4.0f, Color::rgb(0xffffff, 0.28f));
-    list.rounded_rect({x, y, w * played, 8.0f}, 4.0f, theme::accent_soft);
+    list.rounded_rect({x, y, w * played, 8.0f}, 4.0f, palette_.ring);
     if (scrubbing)
         list.rounded_rect({x + w * std::min(played, head), y - 2.0f, w * std::fabs(head - played), 12.0f}, 4.0f, Color::rgb(0xffffff, 0.8f));
     list.circle(x + w * head, y + 4.0f, scrubbing ? 18.0f : 14.0f, Color::rgb(0xffffff));
@@ -369,10 +413,7 @@ void PlayerUi::draw_controls(hui::gfx::DrawList &list, float amount) const
              theme::ink_2);
     }
 
-    list.gradient_rect({0, 0, theme::kScreenW, 216.0f}, 0, Color::rgb(0x060509, 0.78f), Color::rgb(0x060509, 0.0f));
-    text(list, env_.fonts.semibold, env_.fonts.semibold.font->fit(state.title, 34.0f, w), x, 88.0f, 34.0f, theme::ink);
-    if (!state.subtitle.empty())
-        text(list, env_.fonts.regular, env_.fonts.regular.font->fit(state.subtitle, 25.0f, w), x, 125.0f, 25.0f, theme::ink_2);
+    draw_name(list);
     for (int button = 0; button < kButtonCount; ++button)
         if (button != kButtonNext || state.has_next)
             draw_button(list, button);
@@ -385,7 +426,7 @@ void PlayerUi::draw_buffering(hui::gfx::DrawList &list, float amount) const
     list.rounded_rect({0, 0, theme::kScreenW, theme::kScreenH}, 0, Color::rgb(0x000000, 0.38f));
     const float cx = theme::kScreenW * 0.5f, cy = 470.0f;
     list.ring(cx, cy, 52.0f, 7.0f, Color::rgb(0xffffff, 0.18f));
-    list.arc(cx, cy, 55.0f, 8.0f, clock_ * 5.2f, 1.7f, theme::accent_soft);
+    list.arc(cx, cy, 55.0f, 8.0f, clock_ * 5.2f, 1.7f, palette_.ring);
     char label[48];
     std::snprintf(label, sizeof(label), "Buffering  %d%%", buffered_percent_);
     text(list, env_.fonts.semibold, label, cx, cy + 128.0f, 36.0f, theme::ink, Align::center);
@@ -411,11 +452,11 @@ void PlayerUi::draw_menu(hui::gfx::DrawList &list, float amount) const
     list.push_opacity(amount);
     list.push_transform(0.96f + 0.04f * amount, panel.x + panel.w, panel.y + panel.h, 0.0f, 0.0f); // grows from its button
     list.shadow({panel.x + 10.0f, panel.y + 24.0f, panel.w - 20.0f, panel.h - 16.0f}, 18.0f, 40.0f, Color::rgb(0x000000, 0.5f));
-    list.rounded_rect(panel, 18.0f, Color::rgb(0x14121b));
+    list.rounded_rect(panel, 18.0f, shade(1.0f));
 
     // The ring in front of a choice, filled for the one in use.
     const auto draw_radio = [&](const Rect &r, bool on, bool focused) {
-        const Color mark = on ? (focused ? theme::accent : theme::accent_soft) : (focused ? theme::ground : theme::ink).with_alpha(0.42f);
+        const Color mark = on ? (focused ? hui::gfx::mix(palette_.ring, Color::rgb(0x000000), 0.45f) : palette_.ring) : (focused ? theme::ground : theme::ink).with_alpha(0.42f);
         list.ring(r.x + 32.0f, r.cy(), 12.0f, 2.6f, mark);
         if (on)
             list.circle(r.x + 32.0f, r.cy(), 6.0f, mark);
@@ -469,10 +510,73 @@ void PlayerUi::draw_menu(hui::gfx::DrawList &list, float amount) const
     list.pop_opacity();
 }
 
+// `cursor`: the buttons are up and it is on this.
+static void offer_panel(hui::gfx::DrawList &list, const Rect &r, float radius, bool cursor, Color back)
+{
+    list.shadow(r, radius, 30.0f, Color::rgb(0x000000, 0.35f));
+    list.bordered_rect(r, radius, back, cursor ? 3.0f : 1.5f, Color::rgb(0xffffff, cursor ? 1.0f : 0.16f));
+}
+
+// Faded while Cross is for another button.
+void PlayerUi::draw_offer_cross(hui::gfx::DrawList &list, float x, float cy, float size) const
+{
+    list.push_opacity(offer_has_cross(state) || state.offer == PlayerState::Offer::none ? 1.0f : 0.35f);
+    hui::ui::draw_button(list, env_.fonts, hui::ui::GlyphStyle::dark(), hui::ui::Button::cross, x, cy, size);
+    list.pop_opacity();
+}
+
+float PlayerUi::skip_width() const
+{
+    return 24.0f + 42.0f + 18.0f + env_.fonts.semibold.measure("Skip intro", 30.0f) + 34.0f;
+}
+
+void PlayerUi::draw_skip_intro(hui::gfx::DrawList &list, float amount) const
+{
+    const float w = skip_width();
+    const Rect r{kOfferRight - kOfferIn * controls_.value - w, kOfferBottom - kOfferRise * controls_.value - 84.0f, w, 84.0f};
+    list.push_opacity(amount);
+    list.push_transform(1.0f, r.cx(), r.cy(), 0.0f, (1.0f - amount) * 18.0f);
+    offer_panel(list, r, 42.0f, state.controls && state.focus == kFocusOffer, shade(0.80f));
+    draw_offer_cross(list, r.x + 24.0f, r.cy(), 42.0f);
+    text(list, env_.fonts.semibold, "Skip intro", r.x + 84.0f, r.cy() + 10.5f, 30.0f, theme::ink);
+    list.pop_transform();
+    list.pop_opacity();
+}
+
+void PlayerUi::draw_next_episode(hui::gfx::DrawList &list, float amount) const
+{
+    const hui::ui::Fonts &fonts = env_.fonts;
+    const Rect r{kOfferRight - kOfferIn * controls_.value - kNextW, kOfferBottom - kOfferRise * controls_.value - 240.0f, kNextW, 240.0f};
+    list.push_opacity(amount);
+    list.push_transform(1.0f, r.cx(), r.cy(), 0.0f, (1.0f - amount) * 18.0f);
+    offer_panel(list, r, 30.0f, state.controls && state.focus == kFocusOffer, shade(0.80f));
+    const Rect picture{r.x + 22.0f, r.y + 22.0f, 248.0f, 140.0f};
+    if (state.next_thumb != 0)
+        list.image(state.next_thumb, picture, hui::gfx::kFullUv, Color::rgb(0xffffff), 16.0f);
+    else
+        list.gradient_rect(picture, 16.0f, raised(1.0f), shade(1.0f));
+    const float x = picture.x + picture.w + 26.0f;
+    text(list, fonts.regular, "Next episode", x, r.y + 58.0f, 22.0f, theme::ink_2);
+    text(list, fonts.semibold, fonts.semibold.font->fit(state.next_title, 32.0f, r.x + r.w - 26.0f - x), x, r.y + 102.0f, 32.0f, theme::ink);
+    text(list, fonts.regular, state.next_number, x, r.y + 140.0f, 23.0f, theme::ink_2);
+    const hui::ui::GlyphStyle dark = hui::ui::GlyphStyle::dark();
+    const float cy = r.y + 200.0f;
+    draw_offer_cross(list, r.x + 22.0f, cy, 36.0f);
+    const float w = text(list, fonts.semibold, "Play now", r.x + 70.0f, cy + 8.5f, 24.0f, theme::ink);
+    hui::ui::draw_button(list, fonts, dark, hui::ui::Button::circle, r.x + 70.0f + w + 50.0f, cy, 36.0f);
+    text(list, fonts.regular, "Keep watching", r.x + 70.0f + w + 98.0f, cy + 8.5f, 24.0f, theme::ink_2);
+    list.pop_transform();
+    list.pop_opacity();
+}
+
 void PlayerUi::draw(hui::gfx::DrawList &list) const
 {
     if (controls_.value > 0.01f)
         draw_controls(list, controls_.value);
+    if (skip_.value > 0.01f)
+        draw_skip_intro(list, skip_.value);
+    if (next_.value > 0.01f)
+        draw_next_episode(list, next_.value);
     if (paused_.value > 0.01f && menu_.value < 0.5f)
     {
         list.push_opacity(paused_.value * (1.0f - menu_.value));

@@ -34,6 +34,7 @@ enum SettingIndex
     kSubSize,
     kAudioLangs,
     kAutoplay,
+    kSkip,
     kUiSounds,
     kVrr,
     kAddAddon,
@@ -77,7 +78,7 @@ Item item_from_meta_json(const json &j)
     it.name = jstr(j, "name");
     it.poster = jstr(j, "poster");
     it.background = jstr(j, "background");
-    it.logo = jstr(j, "logo");
+    it.logo = logo_url(j);
     it.description = jstr(j, "description");
     it.release_info = jstr(j, "releaseInfo", jstr(j, "year"));
     it.runtime = jstr(j, "runtime");
@@ -158,6 +159,7 @@ void Session::load_prefs()
         if (prefs_.audio_langs.empty())
             prefs_.audio_langs = "eng";
         prefs_.autoplay_next = jbool(j, "autoplay_next", prefs_.autoplay_next);
+        prefs_.skip_buttons = jbool(j, "skip_buttons", prefs_.skip_buttons);
         prefs_.ui_sounds = jbool(j, "ui_sounds", prefs_.ui_sounds);
         prefs_.match_refresh = jbool(j, "match_refresh", prefs_.match_refresh);
         prefs_.auth_key = jstr(j, "auth_key");
@@ -181,6 +183,7 @@ json Session::prefs_json(const Prefs &p)
     j["subtitle_size"] = p.sub_size;
     j["audio_languages"] = p.audio_langs;
     j["autoplay_next"] = p.autoplay_next;
+    j["skip_buttons"] = p.skip_buttons;
     j["ui_sounds"] = p.ui_sounds;
     j["match_refresh"] = p.match_refresh;
     j["extra_addons"] = p.extra_addons;
@@ -473,6 +476,10 @@ void Session::refresh_settings()
         "Preferred audio track language, in order, for example \"eng\" or \"gre, eng\". Type - to use the file's own default track.");
     set(kAutoplay, Kind::toggle, "Play next episode automatically", "", "Start the next episode when one ends.",
         prefs_.autoplay_next);
+    set(kSkip, Kind::toggle, "Skip intro and credits", "",
+        "In a series: a button to skip the intro, and the next episode when the credits start. The times come from the file, "
+        "or from IntroDB (introdb.app), which is asked by the episode's IMDb number.",
+        prefs_.skip_buttons);
     set(kUiSounds, Kind::toggle, "Interface sounds", "", "A soft sound when you move around, go back or switch page.", prefs_.ui_sounds);
     set(kVrr, Kind::toggle, "Match refresh rate to video", "",
         "With VRR on in the console's video settings and a TV that supports it, the TV refreshes at a multiple of the "
@@ -594,6 +601,11 @@ void Session::settings_activate(int row)
     }
     case kAutoplay:
         prefs_.autoplay_next = !prefs_.autoplay_next;
+        save_prefs();
+        cue(hui::audio::Cue::toggle);
+        break;
+    case kSkip:
+        prefs_.skip_buttons = !prefs_.skip_buttons;
         save_prefs();
         cue(hui::audio::Cue::toggle);
         break;
@@ -960,6 +972,20 @@ bool Session::boot_check(double t) const
 // Artwork: the textures for what is near the cursor; the rest only if they are
 // already on the GPU.
 
+// Where the logo is in its picture, 0..1: it is at the bottom centre, with nothing around it.
+static hui::gfx::Rect opaque_part(const TexCache::Pixels &p)
+{
+    int x0 = p.w, x1 = -1, y0 = p.h;
+    for (int y = 0; y < p.h; ++y)
+        for (int x = 0; x < p.w; ++x)
+            if (p.rgba[(static_cast<std::size_t>(y) * p.w + x) * 4 + 3] >= 24)
+                x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y);
+    if (x1 < x0)
+        return {};
+    const float w = static_cast<float>(p.w), h = static_cast<float>(p.h);
+    return {static_cast<float>(x0) / w, static_cast<float>(y0) / h, static_cast<float>(x1 - x0 + 1) / w, static_cast<float>(p.h - y0) / h};
+}
+
 // The colours for a title with this artwork. Grey until the wallpaper is here; a logo still on its way is waited for a
 // little, so that the page does not change its colour twice.
 Palette Session::palette_for(const std::string &background, const std::string &logo)
@@ -1057,6 +1083,23 @@ void Session::refresh_art(const Cursor &cursor)
         for (std::size_t c = 0; c < search.rows[r].items.size() && c < items.size(); ++c)
             search.rows[r].items[c].poster =
                 fetch(items[c].poster, ArtKind::poster, row_near && static_cast<int>(c) < cursor.search_col + 12);
+    }
+
+    // The next episode, offered over the credits.
+    if (watching && playing.offer == PlayerState::Offer::next_episode)
+        playing.next_thumb = fetch(w_next_thumb_, ArtKind::thumb, true);
+
+    // The player in the title's colours, with its logo. Settled once: picking them again costs time while a film plays.
+    if (watching)
+    {
+        playing.logo = fetch(w_item_.logo, ArtKind::logo, true);
+        if (launch_open || !w_look_done_)
+        {
+            playing.palette = palette_for(w_item_.background, w_item_.logo);
+            const TexCache::Pixels *p = tex_.pixels(w_item_.logo, ArtKind::logo);
+            playing.logo_uv = p ? opaque_part(*p) : hui::gfx::Rect{};
+            w_look_done_ = tex_.settled(w_item_.background, ArtKind::swatch) && tex_.settled(w_item_.logo, ArtKind::logo);
+        }
     }
 
     // Starting a stream: the title's picture behind the ring and in it.

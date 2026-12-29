@@ -162,6 +162,9 @@ struct DetailContent
 struct PlayerState
 {
     std::string title;
+    std::uint32_t logo = 0;  // the title's name as artwork, instead of `title`; and the part of the texture it is in (uv)
+    hui::gfx::Rect logo_uv{};
+    Palette palette;         // the title's, as on its page and the loading screen
     std::string subtitle;   // "S2 E5  ·  The Long Night"
     double position = 0.0;  // seconds
     double duration = 0.0;
@@ -172,6 +175,15 @@ struct PlayerState
     std::string audio;      // "English  5.1"
     std::string subs;       // "Greek", "Off"
     std::string line;       // the subtitle on screen
+    enum class Offer
+    {
+        none,
+        skip_intro,
+        next_episode,
+    } offer = Offer::none;      // what Cross does: with the buttons up only while it has the cursor (kFocusOffer)
+    std::string next_title;     // "In Perpetuity"
+    std::string next_number;    // "S1 E3"
+    std::uint32_t next_thumb = 0;
     bool controls = true;   // shown on a button press, hidden after a few seconds
     int focus = 2;          // the button under the cursor (PlayerButton in player_menu.hpp)
     bool has_next = false;  // there is a next episode

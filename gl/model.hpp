@@ -50,6 +50,7 @@ struct Prefs
     std::string sub_size = "sub-m";
     std::string audio_langs = "eng"; // preferred audio track; "-": none (the file's own default track)
     bool autoplay_next = true;
+    bool skip_buttons = true; // "Skip intro" and the next episode at the credits
     bool ui_sounds = true; // the interface's soft sounds
     bool match_refresh = true; // on a VRR link, present at a multiple of the video's frame rate (gl/vrr.cpp)
     std::vector<std::string> extra_addons;
