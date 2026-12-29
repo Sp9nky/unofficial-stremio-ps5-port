@@ -130,6 +130,10 @@ void PcmOut::run() {
 			}
 		}
 		if (got < grain_bytes) std::memset(reinterpret_cast<uint8_t*>(grain) + got, 0, grain_bytes - got);
+		// Applied here, not when queued, so a change is heard at once.
+		const int volume = volume_;
+		if (volume != 100)
+			for (int16_t& s : grain) s = int16_t(std::clamp(int(s) * volume / 100, -32768, 32767));
 #ifdef PLATFORM_PS5_NATIVE
 		if (sceAudioOutOutput(handle_, grain) < 0) {
 			struct timespec ts = {0, 5000000};

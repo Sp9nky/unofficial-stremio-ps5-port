@@ -234,6 +234,10 @@ class Session
     void begin_search();
     void start_search(const std::string &query); // searches for a text already typed
     void close_search();
+    int aspect() const { return prefs_.aspect; }
+    void watch_set_volume(int step);
+    void watch_next_aspect();
+    void watch_note(const std::string &message); // a short message over the video, without a sound
     void say(const std::string &message, double seconds = 4.0, bool error = false);
 
     // ---- updating the app (session_update.cpp) ----

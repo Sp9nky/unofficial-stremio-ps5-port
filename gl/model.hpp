@@ -52,6 +52,9 @@ struct Prefs
     bool autoplay_next = true;
     bool skip_buttons = true; // "Skip intro" and the next episode at the credits
     bool ui_sounds = true; // the interface's soft sounds
+    int theme = 0;             // of the interface (ui/theme.hpp)
+    int volume = 100;          // of films, percent (0-200)
+    int aspect = 0;            // sx::AspectMode (ui/video_fit.hpp)
     bool match_refresh = true; // on a VRR link, present at a multiple of the video's frame rate (gl/vrr.cpp)
     std::vector<std::string> extra_addons;
     std::string auth_key, user_email;

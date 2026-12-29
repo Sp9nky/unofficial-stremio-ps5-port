@@ -18,6 +18,8 @@ enum PlayerButton
     kButtonPlay,
     kButtonForward,
     kButtonNext, // only for a series with an episode left
+    kButtonAspect,
+    kButtonVolume,
     kButtonAudio,
     kButtonSubtitles,
     kButtonCount
@@ -60,7 +62,7 @@ inline void focus_move(PlayerState &s, int step)
 inline void focus_offer(PlayerState &s, bool is_new)
 {
     const bool there = s.offer != PlayerState::Offer::none;
-    if (there && is_new && !s.paused)
+    if (there && is_new && !s.paused && !s.volume_open)
         s.focus = kFocusOffer;
     else if (!there && s.focus == kFocusOffer)
         s.focus = kButtonPlay;

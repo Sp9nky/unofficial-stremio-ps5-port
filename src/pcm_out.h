@@ -40,6 +40,8 @@ public:
 	// Paused: silence goes out and the queue stays where it is.
 	void pause(bool p) { paused_ = p; }
 	void clear();
+	// Loudness in percent: 100 is the film's own, above that louder (peaks are clipped).
+	void set_volume(int percent) { volume_ = percent; }
 
 private:
 	static void* thread_main(void* self);
@@ -50,6 +52,7 @@ private:
 	pthread_t thread_{};
 	std::atomic<bool> stop_{false};
 	std::atomic<bool> paused_{true};
+	std::atomic<int> volume_{100};
 	mutable std::mutex m_;
 	std::vector<uint8_t> ring_;  // what is queued, oldest first
 	size_t head_ = 0;            // bytes of ring_ already played

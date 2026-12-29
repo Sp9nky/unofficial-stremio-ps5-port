@@ -69,6 +69,7 @@ public:
 	double duration() const { return duration_; }
 	void seek(double t);
 
+	void set_volume(int percent) { pcm_.set_volume(percent); }
 	std::vector<Track> audio_tracks() const;
 	int audio_stream() const { return audio_stream_.load(); }
 	void select_audio(int stream);

@@ -1,3 +1,4 @@
+#include "video_fit.hpp"
 #include "shell.hpp"
 
 #include <algorithm>
@@ -751,7 +752,8 @@ void Shell::draw(hui::gfx::DrawList &list, hui::gfx::BackdropSpec &backdrop) con
             {
                 // The HDR pass draws the video (and the black around it); only the interface goes in the list.
                 const float w = static_cast<float>(s_.video_disp_w), h = static_cast<float>(s_.video_disp_h);
-                s_.hdr_rect = {(theme::kScreenW - w) * 0.5f, (theme::kScreenH - h) * 0.5f, w, h};
+                const VideoRect r = video_rect(w, h, s_.aspect(), theme::kScreenW, theme::kScreenH);
+                s_.hdr_rect = {r.x, r.y, r.w, r.h};
             }
             else
             {
@@ -761,7 +763,8 @@ void Shell::draw(hui::gfx::DrawList &list, hui::gfx::BackdropSpec &backdrop) con
             if (!hdr_picture && s_.video_texture != 0)
             {
                 const float w = static_cast<float>(s_.video_w), h = static_cast<float>(s_.video_h);
-                list.image(s_.video_texture, {(theme::kScreenW - w) * 0.5f, (theme::kScreenH - h) * 0.5f, w, h},
+                const VideoRect r = video_rect(w, h, s_.aspect(), theme::kScreenW, theme::kScreenH);
+                list.image(s_.video_texture, {r.x, r.y, r.w, r.h},
                            hui::gfx::kFullUv, hui::gfx::Color::rgb(0xffffff));
             }
             player_ui_.draw(list);

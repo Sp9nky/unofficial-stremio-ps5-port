@@ -44,7 +44,7 @@ int main()
     }
     focus_move(s, 1);
     focus_move(s, 1);
-    assert(s.focus == kButtonAudio);
+    assert(s.focus == kButtonAspect);
     focus_move(s, -1);
     assert(s.focus == kButtonForward);
     s.has_next = true;

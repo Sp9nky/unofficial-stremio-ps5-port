@@ -2,6 +2,7 @@
 // pop-ups and the artwork. The Board, Discover and Library are session_browse.cpp,
 // a title's page is session_detail.cpp.
 
+#include "theme.hpp"
 #include "session.hpp"
 
 #include "http.h"
@@ -37,6 +38,7 @@ enum SettingIndex
     kSkip,
     kUiSounds,
     kVrr,
+    kTheme,
     kAddAddon,
     kUpdates,
     kReload,
@@ -162,6 +164,12 @@ void Session::load_prefs()
         prefs_.skip_buttons = jbool(j, "skip_buttons", prefs_.skip_buttons);
         prefs_.ui_sounds = jbool(j, "ui_sounds", prefs_.ui_sounds);
         prefs_.match_refresh = jbool(j, "match_refresh", prefs_.match_refresh);
+        if (j.contains("volume") && j["volume"].is_number_integer())
+            prefs_.volume = std::clamp(j["volume"].get<int>(), 0, 200);
+        if (j.contains("aspect") && j["aspect"].is_number_integer())
+            prefs_.aspect = std::clamp(j["aspect"].get<int>(), 0, 3);
+        if (j.contains("theme") && j["theme"].is_number_integer())
+            prefs_.theme = std::clamp(j["theme"].get<int>(), 0, theme::kThemeCount - 1);
         prefs_.auth_key = jstr(j, "auth_key");
         prefs_.user_email = jstr(j, "user_email");
         prefs_.torbox_key = jstr(j, "torbox_key");
@@ -186,6 +194,9 @@ json Session::prefs_json(const Prefs &p)
     j["skip_buttons"] = p.skip_buttons;
     j["ui_sounds"] = p.ui_sounds;
     j["match_refresh"] = p.match_refresh;
+    j["volume"] = p.volume;
+    j["theme"] = p.theme;
+    j["aspect"] = p.aspect;
     j["extra_addons"] = p.extra_addons;
     j["auth_key"] = p.auth_key;
     j["user_email"] = p.user_email;
@@ -485,6 +496,8 @@ void Session::refresh_settings()
         "With VRR on in the console's video settings and a TV that supports it, the TV refreshes at a multiple of the "
         "video's frame rate (a 24 fps film at 48 Hz, each frame shown twice) instead of a fixed 60 Hz, so motion is even.",
         prefs_.match_refresh);
+    theme::apply(prefs_.theme);
+    set(kTheme, Kind::value, "Theme", theme::kThemeNames[prefs_.theme], "The colours of the app and the player.");
     set(kAddAddon, Kind::value, "Add addon by URL", "",
         prefs_.extra_addons.empty() ? "An addon's manifest URL. Remove added addons from the Addons page."
                                     : std::to_string(prefs_.extra_addons.size()) + " added here.");
@@ -613,6 +626,14 @@ void Session::settings_activate(int row)
         prefs_.ui_sounds = !prefs_.ui_sounds;
         save_prefs();
         cue(hui::audio::Cue::toggle);
+        break;
+    case kTheme:
+        open_dropdown("Theme", {theme::kThemeNames, theme::kThemeNames + theme::kThemeCount}, prefs_.theme, [this](int i) {
+            prefs_.theme = i;
+            save_prefs();
+            cue(hui::audio::Cue::saved);
+            refresh_settings();
+        });
         break;
     case kUpdates:
         update_check(true);

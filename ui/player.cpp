@@ -1,3 +1,5 @@
+#include "video_fit.hpp"
+#include <ctime>
 #include "player.hpp"
 
 #include "cards.hpp"
@@ -112,7 +114,7 @@ std::vector<std::string> wrap_line(const hui::gfx::Font &font, const std::string
     return out;
 }
 
-constexpr float kTimelineX = 110.0f, kTimelineW = 1700.0f, kTimelineY = 858.0f, kButtonsY = 968.0f;
+constexpr float kTimelineX = 110.0f, kTimelineW = 1700.0f, kTimelineY = 862.0f, kButtonsY = 970.0f;
 constexpr int kMenuRows = 7; // tracks on screen; longer lists scroll
 constexpr float kRowH = 58.0f;
 constexpr float kMenuBottom = 808.0f, kMenuRight = 1810.0f;
@@ -255,7 +257,7 @@ void PlayerUi::draw_subtitle(hui::gfx::DrawList &list) const
 // One round button: white under the cursor, with its name below. A badge shows the controller button that does the same.
 void PlayerUi::draw_button(hui::gfx::DrawList &list, int button) const
 {
-    static const float kX[kButtonCount] = {776.0f, 862.0f, 960.0f, 1058.0f, 1144.0f, 1682.0f, 1776.0f};
+    static const float kX[kButtonCount] = {776.0f, 862.0f, 960.0f, 1058.0f, 1144.0f, 1494.0f, 1588.0f, 1682.0f, 1776.0f};
     const bool on = state.focus == button;
     // A film, or the last episode, has no next one to balance "start over", which goes to the left corner instead.
     const float x = button == kButtonRestart && !state.series ? 144.0f : kX[button], y = kButtonsY, r = button == kButtonPlay ? 42.0f : 34.0f;
@@ -298,6 +300,18 @@ void PlayerUi::draw_button(hui::gfx::DrawList &list, int button) const
         list.triangle({x - 15.0f, y - 11.0f, 26.0f, 22.0f}, ink, 0.0f, kRightAngle);
         list.rounded_rect({x + 11.0f, y - 14.0f, 4.0f, 28.0f}, 2.0f, ink);
         break;
+    case kButtonAspect:
+        label = std::string("Aspect: ") + aspect_name(state.aspect);
+        list.bordered_rect({x - 20.0f, y - 14.0f, 40.0f, 28.0f}, 5.0f, Color::rgb(0x000000, 0.0f), 3.0f, ink);
+        break;
+    case kButtonVolume:
+        label = "Volume " + std::to_string(state.volume) + "%";
+        for (int i = 0; i < 4; ++i)
+        {
+            const float h = 10.0f + 9.0f * static_cast<float>(i);
+            list.rounded_rect({x - 19.0f + 11.0f * static_cast<float>(i), y + 18.0f - h, 7.0f, h}, 2.0f, ink);
+        }
+        break;
     case kButtonAudio:
         label = "Audio: " + split_label(state.audio).first;
         list.rounded_rect({x - 20.0f, y - 6.0f, 12.0f, 12.0f}, 2.0f, ink);
@@ -315,6 +329,21 @@ void PlayerUi::draw_button(hui::gfx::DrawList &list, int button) const
         break;
     }
     list.pop_transform();
+    if (button == kButtonVolume && state.volume_open)
+    {
+        // The slider: the fill rises with the loudness, the line marks the film's own (100%).
+        const Rect panel{x - 52.0f, 560.0f, 104.0f, 350.0f};
+        const float top = panel.y + 74.0f, height = 250.0f;
+        const float filled = height * static_cast<float>(std::clamp(state.volume, 0, 200)) / 200.0f;
+        list.rounded_rect(panel, 20.0f, shade(0.96f));
+        text(list, env_.fonts.semibold, std::to_string(state.volume) + "%", x, panel.y + 46.0f, 28.0f, theme::ink,
+             Align::center);
+        list.rounded_rect({x - 7.0f, top, 14.0f, height}, 7.0f, raised(1.0f));
+        if (filled > 0.0f)
+            list.rounded_rect({x - 7.0f, top + height - filled, 14.0f, filled}, 7.0f, Color::rgb(0xffffff));
+        list.line(x - 18.0f, top + height * 0.5f, x + 18.0f, top + height * 0.5f, 2.0f, theme::ink_2);
+        list.circle(x, top + height - filled, 15.0f, Color::rgb(0xffffff));
+    }
     if (button >= kButtonAudio)
     {
         const float bx = x + 24.0f, by = y + 24.0f;
@@ -368,7 +397,7 @@ void PlayerUi::draw_controls(hui::gfx::DrawList &list, float amount) const
 {
     list.push_opacity(amount);
     list.gradient_rect({0, 600.0f, theme::kScreenW, 300.0f}, 0, shade(0.0f), shade(0.86f));
-    list.rounded_rect({0, 900.0f, theme::kScreenW, 180.0f}, 0, shade(0.86f));
+    list.bordered_rect({70.0f, 826.0f, 1780.0f, 240.0f}, 48.0f, theme::panel.with_alpha(0.92f), 1.5f, theme::hairline);
 
     // The timeline. While moving through the film it also shows the way from here to there.
     const float x = kTimelineX, w = kTimelineW, y = kTimelineY;
@@ -379,13 +408,20 @@ void PlayerUi::draw_controls(hui::gfx::DrawList &list, float amount) const
     const float head = scrubbing ? static_cast<float>(std::clamp(state.scrub / duration, 0.0, 1.0)) : played;
     list.rounded_rect({x, y, w, 8.0f}, 4.0f, Color::rgb(0xffffff, 0.22f));
     list.rounded_rect({x, y, w * std::max(ready, played), 8.0f}, 4.0f, Color::rgb(0xffffff, 0.28f));
-    list.rounded_rect({x, y, w * played, 8.0f}, 4.0f, palette_.ring);
+    list.rounded_rect({x, y, w * played, 8.0f}, 4.0f, theme::accent_soft);
     if (scrubbing)
         list.rounded_rect({x + w * std::min(played, head), y - 2.0f, w * std::fabs(head - played), 12.0f}, 4.0f, Color::rgb(0xffffff, 0.8f));
     list.circle(x + w * head, y + 4.0f, scrubbing ? 18.0f : 14.0f, Color::rgb(0xffffff));
-    text(list, env_.fonts.semibold, clock_text(state.position), x, y + 46.0f, 25.0f, theme::ink);
-    text(list, env_.fonts.regular, "-" + clock_text(state.duration - state.position), x + w, y + 46.0f, 25.0f, theme::ink_2,
-         Align::right);
+    text(list, env_.fonts.semibold, clock_text(state.position) + " / " + clock_text(state.duration), x, y + 46.0f, 25.0f, theme::ink);
+    // When the film will end by the clock, and how much is left.
+    const double left = std::max(0.0, state.duration - state.position);
+    std::string ending = clock_text(left) + " left";
+    const std::time_t at_end = std::time(nullptr) + static_cast<std::time_t>(left);
+    std::tm tm{};
+    char hm[8];
+    if (state.duration > 0.0 && localtime_r(&at_end, &tm) && std::strftime(hm, sizeof(hm), "%H:%M", &tm))
+        ending = std::string("Ends at ") + hm + "  \u2022  " + ending;
+    text(list, env_.fonts.regular, ending, x + w, y + 46.0f, 25.0f, theme::ink_2, Align::right);
     if (scrubbing)
         draw_scrub(list);
 
@@ -401,22 +437,11 @@ void PlayerUi::draw_controls(hui::gfx::DrawList &list, float amount) const
         hui::ui::draw_hints(list, env_.fonts, hui::ui::GlyphStyle::dark(), hints, 2,
                             960.0f - 0.5f * hui::ui::measure_hints(env_.fonts, hints, 2, layout), false, layout);
     }
-    if (!state.menu) // there L1 and R1 page through the list
-    {
-        const hui::ui::GlyphStyle glyphs = hui::ui::GlyphStyle::dark();
-        const float size = 36.0f, closer = state.series ? 0.0f : 86.0f;
-        const float l1 = 722.0f + closer - hui::ui::button_width(hui::ui::Button::l1, size), r1 = 1198.0f - closer;
-        hui::ui::draw_button(list, env_.fonts, glyphs, hui::ui::Button::l1, l1, kButtonsY, size);
-        text(list, env_.fonts.regular, "1 min", l1 - 12.0f, kButtonsY + 7.0f, 21.0f, theme::ink_2, Align::right);
-        hui::ui::draw_button(list, env_.fonts, glyphs, hui::ui::Button::r1, r1, kButtonsY, size);
-        text(list, env_.fonts.regular, "1 min", r1 + hui::ui::button_width(hui::ui::Button::r1, size) + 12.0f, kButtonsY + 7.0f, 21.0f,
-             theme::ink_2);
-    }
-
     draw_name(list);
     for (int button = 0; button < kButtonCount; ++button)
         if (button != kButtonNext || state.has_next)
             draw_button(list, button);
+    list.ring(960.0f, kButtonsY, 46.0f, 4.0f, theme::accent_soft); // round play / pause
     list.pop_opacity();
 }
 

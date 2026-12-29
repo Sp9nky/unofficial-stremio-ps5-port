@@ -2,6 +2,7 @@
 // direct link), the player's state for the screens, tracks, subtitles, and what
 // was watched.
 
+#include "video_fit.hpp"
 #include "session.hpp"
 
 #include "hdr_out.hpp"
@@ -447,6 +448,7 @@ void Session::watch_start(const std::string &url, const std::vector<std::string>
     o.headers = headers;
     o.start = start;
     o.audio_langs = pref_langs(prefs_.audio_langs);
+    player_.set_volume(prefs_.volume);
     player_.open(o);
 
     playing.title = title;
@@ -732,6 +734,8 @@ void Session::watch_update()
     playing.position = pos;
     playing.duration = dur;
     playing.paused = player_.paused();
+    playing.aspect = prefs_.aspect;
+    playing.volume = prefs_.volume;
     playing.buffering = (buffering && w_started_) ? pct : -1;
     {
         char buf[96];
@@ -768,7 +772,7 @@ void Session::watch_update()
     // The last episode of all is laid out like a film; until the list of episodes is known, assume there are more.
     const bool episodes_known = d_open_ && d_meta_loaded_ && d_item_.id == w_item_.id;
     playing.series = playing.has_next || (w_item_.type == "series" && !episodes_known);
-    playing.controls = now < w_info_until_ || playing.paused || playing.menu || playing.scrub >= 0;
+    playing.controls = now < w_info_until_ || playing.paused || playing.menu || playing.volume_open || playing.scrub >= 0;
     {
         const bool free = w_started_ && !playing.menu && playing.scrub < 0 && !buffering && st == Player::State::Playing;
         if (w_skips_dirty_ && w_menu_built_)
@@ -1270,15 +1274,18 @@ void Session::watch_input(const hui::InputFrame &in)
         return;
     }
     // Pressed as the intro's button went away: still meant for it, not to pause.
-    const bool late = playing.offer == PlayerState::Offer::none && !playing.menu && playing.scrub < 0 && !w_offers_.dismissed && now_seconds() - w_intro_seen_ < 0.7;
+    const bool late = playing.offer == PlayerState::Offer::none && !playing.menu && !playing.volume_open && playing.scrub < 0 && !w_offers_.dismissed && now_seconds() - w_intro_seen_ < 0.7;
     if (in.is_pressed(Action::confirm) && (late || offer_has_cross(playing)))
     {
         if (late)
             playing.offer = PlayerState::Offer::skip_intro;
         return watch_take_offer(true);
     }
-    if (playing.offer == PlayerState::Offer::next_episode && in.is_pressed(Action::back))
+    if (playing.offer == PlayerState::Offer::next_episode && !playing.volume_open && in.is_pressed(Action::back))
         return watch_take_offer(false);
+    // Aspect works at any time and leaves the controls as they are.
+    if (in.is_pressed(Action::r3))
+        return watch_next_aspect();
     const bool hidden = !playing.controls;
     if (in.pressed != 0 || in.nav != Direction::none)
         watch_show_info();
@@ -1291,6 +1298,7 @@ void Session::watch_input(const hui::InputFrame &in)
     if (in.is_pressed(Action::north) || in.is_pressed(Action::west))
     {
         playing.scrub = -1;
+        playing.volume_open = false;
         watch_build_menu();
         menu_toggle(playing, in.is_pressed(Action::north) ? kTabAudio : kTabSubtitles);
         return;
@@ -1314,6 +1322,17 @@ void Session::watch_input(const hui::InputFrame &in)
             playing.menu = false;
         if (playing.menu)
             watch_build_menu();
+        return;
+    }
+
+    if (playing.volume_open)
+    {
+        if (in.nav == Direction::up || in.nav == Direction::right)
+            watch_set_volume(10);
+        else if (in.nav == Direction::down || in.nav == Direction::left)
+            watch_set_volume(-10);
+        else if (in.is_pressed(Action::confirm) || in.is_pressed(Action::back))
+            playing.volume_open = false;
         return;
     }
 
@@ -1341,7 +1360,7 @@ void Session::watch_input(const hui::InputFrame &in)
         focus_move(playing, -1);
     else if (dpad && !hidden && in.nav == Direction::right)
         focus_move(playing, 1);
-    else if (dpad && !hidden && in.nav == Direction::up && (playing.focus == kButtonAudio || playing.focus == kButtonSubtitles))
+    else if (dpad && !hidden && in.nav == Direction::up && (playing.focus == kButtonVolume || playing.focus == kButtonAudio || playing.focus == kButtonSubtitles))
         watch_press(playing.focus);
     else if (dpad && !hidden && in.nav == Direction::up && playing.offer != PlayerState::Offer::none)
         playing.focus = kFocusOffer;
@@ -1349,6 +1368,29 @@ void Session::watch_input(const hui::InputFrame &in)
         playing.focus = kButtonPlay;
     else if (dpad && !hidden && in.nav == Direction::down)
         w_info_until_ = 0;
+}
+
+void Session::watch_note(const std::string &message)
+{
+    toast.message = message;
+    toast.error = false;
+    toast_open = true;
+    toast_until_ = now_seconds() + 1.5;
+}
+
+void Session::watch_set_volume(int step)
+{
+    prefs_.volume = std::clamp(prefs_.volume + step, 0, 200);
+    player_.set_volume(prefs_.volume);
+    playing.volume = prefs_.volume;
+    save_prefs();
+}
+
+void Session::watch_next_aspect()
+{
+    prefs_.aspect = (prefs_.aspect + 1) % kAspectCount;
+    save_prefs();
+    watch_note(std::string("Aspect: ") + aspect_name(prefs_.aspect));
 }
 
 // Skip intro, or the card of the next episode.
@@ -1419,6 +1461,14 @@ void Session::watch_press(int button)
             break;
         watch_stop(false);
         watch_next_episode();
+        break;
+    case kButtonAspect:
+        watch_next_aspect();
+        break;
+    case kButtonVolume:
+        playing.scrub = -1;
+        playing.volume = prefs_.volume;
+        playing.volume_open = true;
         break;
     default:
         playing.scrub = -1;
