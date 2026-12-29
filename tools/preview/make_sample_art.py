@@ -157,6 +157,31 @@ def backdrop(i, name, top, bottom, accent, kind):
 for i, t in enumerate(TITLES):
     poster(i, *t)
     backdrop(i, *t)
+def logo(i, top, bottom):
+    """"Salt and Static" as its own lettering, like a series' logo: bottom centre in 840 x 225 (gl/art.cpp), the last word
+    out of tune."""
+    big, small = ImageFont.truetype(FONT, 118), ImageFont.truetype(FONT, 40)
+    mask = Image.new("L", (840, 225), 0)
+    d = ImageDraw.Draw(mask)
+    salt, static = d.textlength("SALT", big), d.textlength("STATIC", big)
+    gap = 104
+    x = (840 - salt - gap - static) / 2
+    d.text((x, 213), "SALT", 255, big, anchor="ls")
+    d.text((x + salt + gap / 2, 185), "AND", 255, small, anchor="ms")
+    word = Image.new("L", (840, 225), 0)
+    ImageDraw.Draw(word).text((x + salt + gap, 213), "STATIC", 255, big, anchor="ls")
+    for y in range(0, 225, 9):  # in slices, some of them pushed aside, with a gap between them
+        shift = round(9 * math.sin(y * 0.9) * max(0.0, math.sin(y * 0.055)))
+        mask.paste(word.crop((0, y, 840, y + 8)), (shift, y), word.crop((0, y, 840, y + 8)))
+    img = gradient(840, 225, hexrgb(top), hexrgb(bottom)).convert("RGBA")
+    img.putalpha(mask)
+    img.save(os.path.join(OUT, "logo%02d.png" % i))
+
+
+logo(1, "#ffd0c2", "#ff6f91")
+Image.open(os.path.join(OUT, "backdrop01.png")).filter(ImageFilter.GaussianBlur(60)).resize((640, 360)).save(os.path.join(OUT, "blur01.png"))
+
+
 def qr_placeholder():
     """A picture that looks like a QR code and encodes nothing: for layouts only."""
     import random

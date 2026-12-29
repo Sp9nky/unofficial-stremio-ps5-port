@@ -1,7 +1,9 @@
 #include "sample.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_NO_HDR
@@ -237,22 +239,27 @@ bool load_detail(hui::gfx::Renderer &renderer, const std::string &art_dir, Detai
     movie->title = titles[4];
     movie->stream_heading = "Streams";
     movie->streams = {
-        stream("4K", "[RD+] Torrentio", "Northbound.2024.2160p.WEB-DL.DDP5.1.HDR.H265-GRP.mkv", "HDR10  \xC2\xB7  Dolby Atmos",
+        stream("4K", "Paper Lantern", "Northbound.2024.2160p.WEB-DL.DDP5.1.HDR.H265-GRP.mkv", "HDR10  \xC2\xB7  Dolby Atmos",
                "21.3 GB", "212 seeds"),
-        stream("4K", "[RD+] Torrentio", "Northbound 2024 2160p BluRay REMUX HEVC DV", "Dolby Vision  \xC2\xB7  TrueHD", "58.9 GB", ""),
-        stream("1080p", "[RD download] Torrentio", "Northbound.2024.1080p.WEB-DL.DDP5.1.H264-GRP.mkv", "", "5.4 GB", "431 seeds"),
-        stream("1080p", "Debrid Streams", "Northbound.2024.1080p.BluRay.x264-GRP", "", "9.8 GB", ""),
+        stream("4K", "Paper Lantern", "Northbound 2024 2160p BluRay REMUX HEVC DV", "Dolby Vision  \xC2\xB7  TrueHD", "58.9 GB", ""),
+        stream("1080p", "Paper Lantern", "Northbound.2024.1080p.WEB-DL.DDP5.1.H264-GRP.mkv", "", "5.4 GB", "431 seeds"),
+        stream("1080p", "Tidepool", "Northbound.2024.1080p.BluRay.x264-GRP", "", "9.8 GB", ""),
         stream("1080p", "This Console", "/media/movies/Northbound (2024)/Northbound (2024).mkv", "Local file", "7.1 GB", ""),
-        stream("720p", "Stream Finder", "Northbound.2024.720p.WEBRip.x264-GRP.mp4", "", "2.1 GB", "598 seeds"),
-        stream("720p", "Debrid Streams", "Northbound.2024.720p.WEB.h264", "", "1.8 GB", ""),
-        stream("SD", "Stream Finder", "Northbound.2024.480p.WEBRip.x264.mp4", "", "0.9 GB", "177 seeds"),
+        stream("720p", "Night Market", "Northbound.2024.720p.WEBRip.x264-GRP.mp4", "", "2.1 GB", "598 seeds"),
+        stream("720p", "Tidepool", "Northbound.2024.720p.WEB.h264", "", "1.8 GB", ""),
+        stream("SD", "Night Market", "Northbound.2024.480p.WEBRip.x264.mp4", "", "0.9 GB", "177 seeds"),
     };
 
-    movie->addon_filter = {{{"All", 42}, {"Torrentio RD", 18}, {"Torrentio", 16}, {"Torrentio TB", 8}}, 1};
+    movie->addon_filter = {{{"All", 42}, {"Paper Lantern", 18}, {"Night Market", 16}, {"Tidepool", 8}}, 0};
     movie->quality_filter = {{{"All", 18}, {"4K", 5}, {"1080p", 8}, {"720p", 3}, {"SD", 2}}, 0};
 
     *series = DetailContent{};
     series->title = titles[1];
+    const Look look = load_look(renderer, art_dir);
+    series->has_logo = look.logo != 0;
+    series->logo = look.logo;
+    series->blur = look.blur;
+    series->palette = look.palette;
     series->series = true;
     series->seasons = {"Season 1", "Season 2", "Season 3"};
     series->season = 1;
@@ -314,13 +321,41 @@ std::uint32_t load_frame(hui::gfx::Renderer &renderer, const std::string &art_di
     return load_texture(renderer, path);
 }
 
+Look load_look(hui::gfx::Renderer &renderer, const std::string &art_dir)
+{
+    Look look;
+    look.logo = load_texture(renderer, art_dir + "/logo01.png");
+    look.blur = load_texture(renderer, art_dir + "/blur01.png");
+    const auto pixels = [&](const char *name, int &w, int &h) {
+        int comp = 0;
+        unsigned char *p = stbi_load((art_dir + name).c_str(), &w, &h, &comp, 4);
+        std::vector<unsigned char> out;
+        if (p)
+            out.assign(p, p + static_cast<std::size_t>(w) * h * 4);
+        stbi_image_free(p);
+        return out;
+    };
+    int ww = 0, wh = 0, lw = 0, lh = 0;
+    const std::vector<unsigned char> wall = pixels("/backdrop01.png", ww, wh), mark = pixels("/logo01.png", lw, lh);
+    look.palette = pick_palette(wall, ww, wh, mark, lw, lh);
+    int x0 = lw, x1 = -1, y0 = lh;
+    for (int y = 0; y < lh; ++y)
+        for (int x = 0; x < lw; ++x)
+            if (mark[(static_cast<std::size_t>(y) * lw + x) * 4 + 3] >= 24)
+                x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y);
+    if (x1 >= x0)
+        look.logo_uv = {static_cast<float>(x0) / lw, static_cast<float>(y0) / lh, static_cast<float>(x1 - x0 + 1) / lw,
+                        static_cast<float>(lh - y0) / lh};
+    return look;
+}
+
 PlayerState sample_player()
 {
     PlayerState p;
     p.title = "Salt and Static";
     p.subtitle = "S2 E5  \xC2\xB7  The Long Night";
-    p.position = 2538.0;
-    p.duration = 6944.0;
+    p.position = 1298.0;
+    p.duration = 3480.0; // 58m, as in the list of episodes
     p.buffered = 140.0;
     p.audio = "English  5.1";
     p.subs = "Greek";

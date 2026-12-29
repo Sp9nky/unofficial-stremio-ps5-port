@@ -21,6 +21,14 @@ bool load_library(hui::gfx::Renderer &renderer, const std::string &art_dir, Libr
 bool load_detail(hui::gfx::Renderer &renderer, const std::string &art_dir, DetailContent *series, DetailContent *movie);
 bool load_search(hui::gfx::Renderer &renderer, const std::string &art_dir, SearchContent *found, SearchContent *none);
 // A backdrop used as a stand-in for a video frame.
+// "Salt and Static" the way the app shows a title: its logo and the colours picked from its artwork.
+struct Look
+{
+    std::uint32_t logo = 0, blur = 0;
+    hui::gfx::Rect logo_uv{};
+    Palette palette;
+};
+Look load_look(hui::gfx::Renderer &renderer, const std::string &art_dir);
 std::uint32_t load_frame(hui::gfx::Renderer &renderer, const std::string &art_dir, int index);
 PlayerState sample_player();
 std::uint32_t load_poster(hui::gfx::Renderer &renderer, const std::string &art_dir, int index);

@@ -60,12 +60,16 @@ watch it, all with the DualSense.
     <td width="50%"><a href="docs/screenshots/streams.jpg"><img src="docs/screenshots/streams.jpg" alt="Streams"></a><br><sub><b>Streams</b>: pick the add-on and the quality; the colours come from the artwork</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="docs/screenshots/player.jpg"><img src="docs/screenshots/player.jpg" alt="The player"></a><br><sub><b>Player</b>: subtitles, audio tracks, seeking</sub></td>
+    <td width="50%"><a href="docs/screenshots/player.jpg"><img src="docs/screenshots/player.jpg" alt="The player"></a><br><sub><b>Player</b>: in the title's own colours, with its logo</sub></td>
     <td width="50%"><a href="docs/screenshots/search.jpg"><img src="docs/screenshots/search.jpg" alt="Search"></a><br><sub><b>Search</b>: with the PS5's own keyboard</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="docs/screenshots/skip-intro.jpg"><img src="docs/screenshots/skip-intro.jpg" alt="Skip intro"></a><br><sub><b>Skip intro</b>: one press when an episode's intro starts</sub></td>
+    <td width="50%"><a href="docs/screenshots/next-episode.jpg"><img src="docs/screenshots/next-episode.jpg" alt="Next episode"></a><br><sub><b>Next episode</b>: offered when the credits start</sub></td>
   </tr>
 </table>
 
-The titles and artwork in these pictures are invented (made by `tools/preview`).
+The titles, artwork and add-ons in these pictures are invented (made by `tools/preview`).
 
 ## What's new in 1.6
 

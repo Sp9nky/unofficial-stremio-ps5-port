@@ -22,6 +22,7 @@
 #include "../../gl/hdr_out.hpp"
 #include "page.hpp"
 #include "player.hpp"
+#include "player_menu.hpp"
 #include "hdr_out.hpp"
 #include "yuv_convert.h"
 #include "gpu_upload.hpp"
@@ -691,6 +692,11 @@ int main(int argc, char **argv)
         const std::uint32_t frame = sx::preview::load_frame(rig.renderer, art, 1);
         sx::PlayerUi ui(env);
         ui.state = sx::preview::sample_player();
+        const sx::preview::Look look = sx::preview::load_look(rig.renderer, art);
+        ui.state.logo = look.logo;
+        ui.state.logo_uv = look.logo_uv;
+        ui.state.palette = look.palette;
+        ui.state.series = ui.state.has_next = true;
         const auto run = [&](int frames) {
             for (int i = 0; i < frames; ++i)
                 ui.update(kDt);
@@ -729,6 +735,24 @@ int main(int argc, char **argv)
         ui.snap();
         run(10);
         shot("player-5-track-menu");
+        ui.state.menu = ui.state.controls = false;
+        ui.state.offer = sx::PlayerState::Offer::skip_intro;
+        ui.state.position = 134.0;
+        ui.state.line = "\xE2\x99\xAA";
+        ui.snap();
+        run(10);
+        shot("player-6-skip-intro");
+        ui.state.offer = sx::PlayerState::Offer::next_episode;
+        ui.state.next_title = "Signal to Noise";
+        ui.state.next_number = "S2 E6";
+        ui.state.next_thumb = sx::preview::load_frame(rig.renderer, art, 6);
+        ui.state.position = 3364.0;
+        ui.state.line.clear();
+        ui.state.controls = true;
+        ui.state.focus = sx::kFocusOffer;
+        ui.snap();
+        run(10);
+        shot("player-7-next-episode");
     }
     if (wants("launch"))
     {
