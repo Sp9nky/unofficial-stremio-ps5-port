@@ -16,7 +16,7 @@ namespace
 
 // ---- what an addon puts in a stream's name and description -------------------
 
-// Torrentio and others decorate descriptions with emoji and symbols the fonts do
+// Addons decorate descriptions with emoji and symbols the fonts do
 // not have; they carry the numbers (seeds, size) and are read before being dropped.
 std::string plain(const std::string &s)
 {
@@ -143,7 +143,7 @@ std::string tags_of(const ::Stream &st)
     return join(out, "  \xC2\xB7  ");
 }
 
-// Which indexer a Usenet stream comes from. AIOStreams names it in the description, with Easynews as a plain link.
+// Which indexer a Usenet stream comes from. An addon names it in the description, with Easynews as a plain link.
 std::string source_of(const ::Stream &st)
 {
     if (!st.info_hash.empty())
@@ -162,7 +162,7 @@ Stream view_of(const ::Stream &st)
 {
     Stream v;
     v.resolution = resolution_of(st);
-    // The stream's own name, as Stremio lists it: "[RD+] Torrentio", "[RD download] Torrentio" (a debrid addon's mark of what
+    // The stream's own name, as Stremio lists it: "[RD+] Name", "[RD download] Name" (a debrid addon's mark of what
     // is cached). The addon's name when the stream has none.
     v.name = !first_line(st.name).empty() ? first_line(st.name) : st.addon;
     // The release name: the file's own, else the first line of the description.

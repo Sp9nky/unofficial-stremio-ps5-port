@@ -93,13 +93,12 @@ of the OpenGL SDK, so they ship inside the `.ffpfsc`.
 
 Real-Debrid (`api.real-debrid.com`) and Torbox (`api.torbox.app`) are services of their
 own companies; the app only calls their public interfaces with the user's own key or
-account. [Torrentio](https://github.com/TheBeastLT/torrentio-scraper) and every other
-addon are the user's, and are not part of this app.
+account. Every addon is the user's, and is not part of this app.
 
 The app talks to Stremio's public services (`api.strem.io` for the account,
 library and addon collection, `link.stremio.com` for sign-in) and to the addons
 the user installed. Posters, wallpapers and descriptions come from those addons
-(for example Cinemeta and its image service, `images.metahub.space`) and belong to
+and from Stremio's own catalog and image service (`images.metahub.space`), and belong to
 their owners. Streams play directly on the console (the built-in
 torrent engine, or the stream's own link); a Stremio streaming server
 ([Stremio/server-docker](https://github.com/Stremio/server-docker), GPL-2.0)

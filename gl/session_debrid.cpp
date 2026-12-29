@@ -10,7 +10,7 @@ namespace sx
 
 debrid::Credentials Session::debrid_creds() const
 {
-    return {std::string(), prefs_.torbox_key}; // Real-Debrid is used through its addon (Torrentio...), as in Stremio
+    return {std::string(), prefs_.torbox_key}; // Real-Debrid is used through its addon, as in Stremio
 }
 
 void Session::debrid_settings_press(int service)

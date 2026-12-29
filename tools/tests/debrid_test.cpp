@@ -36,7 +36,7 @@ static bool has(const std::vector<std::string>& l, const std::string& s) {
 
 static ::Stream torrent(const std::string& hash, const std::string& title = "", int file_idx = -1) {
 	::Stream s;
-	s.name = "Torrentio";
+	s.name = "Paper Lantern";
 	s.title = title;
 	s.info_hash = hash;
 	s.file_idx = file_idx;

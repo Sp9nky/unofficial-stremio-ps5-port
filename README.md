@@ -86,7 +86,7 @@ The titles, artwork and add-ons in these pictures are invented (made by `tools/p
 
 ## What's new in 1.5.3
 
-- **Usenet streams:** with an addon that supports it (AIOStreams, for example) and your own
+- **Usenet streams:** with an addon that supports it and your own
   Usenet account, the app downloads and plays them itself. By
   [arvkmr](https://github.com/arvkmr).
 - **Fixed a crash:** signed in, the app closed at 70% of the first episode you watched of a
@@ -196,9 +196,9 @@ The titles, artwork and add-ons in these pictures are invented (made by `tools/p
   Vision profile 8 plays its HDR10 picture; profile 5 files (no HDR10 picture inside) are
   flagged on screen and can show wrong colours. The green picture some 10-bit files had is
   gone too.
-- **Real-Debrid and Torbox, fixed.** Streams from debrid addons (for example Torrentio with
-  your Real-Debrid key) now play straight from the debrid service and show as
-  **[RD+] Torrentio** in the list. For Torbox, connect it in **Settings, Torbox** (you get a
+- **Real-Debrid and Torbox, fixed.** Streams from debrid addons (set up with your
+  Real-Debrid key) now play straight from the debrid service and show **[RD+]** before
+  their name in the list. For Torbox, connect it in **Settings, Torbox** (you get a
   code to approve on your phone) and it resolves torrents for you. Without a debrid key
   nothing changes. Playback no longer stops when a piece of a stream fails, it just tries again.
 - **Sign-in screen.** If nobody is signed in, the app opens on a sign-in screen (QR code, link
@@ -294,8 +294,7 @@ Fewer buffering stops:
   for the add-on and the quality (4K, 1080p, 720p, ...) of the streams.
 - **Player** (FFmpeg, hardware decoding) with subtitles (from addons), audio
   track selection, seeking, and resume (Continue Watching).
-- **Usenet streams** from addons that send an NZB with your provider's servers (AIOStreams with
-  its NNTP service, for example): the app gets the articles itself, over TLS, just ahead of what
+- **Usenet streams** from addons that send an NZB with your provider's servers: the app gets the articles itself, over TLS, just ahead of what
   you're watching. Plain, split and uncompressed RAR releases play, also password-protected ones
   when the NZB has the password. The best ones are looked up at your provider first, and those
   that are gone leave the list.
@@ -530,10 +529,9 @@ developers; thank you to all of them:
   services for your account.
 - [Real-Debrid](https://real-debrid.com/) and [Torbox](https://torbox.app/) are services
   of their own companies: the app only uses their public interfaces, with your own key or
-  account. [Torrentio](https://github.com/TheBeastLT/torrentio-scraper) and the other
-  addons you install are yours and are not part of this app.
-- Posters, wallpapers and descriptions come from the addons you use (for example
-  Cinemeta and its image service) and belong to their owners.
+  account. The addons you install are yours and are not part of this app.
+- Posters, wallpapers and descriptions come from the addons you use and from
+  Stremio's own catalog and image service, and belong to their owners.
 
 See [THIRD_PARTY.md](THIRD_PARTY.md) for every component, where it is used and
 its license.
