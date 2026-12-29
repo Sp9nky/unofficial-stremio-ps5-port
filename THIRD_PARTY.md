@@ -9,17 +9,17 @@ affiliated with or endorsed by Stremio.
 
 | Where | What | License |
 | --- | --- | --- |
-| `native/console_curl.c`, `native/console_curl.h` | libcurl support for PS5 native titles, from [ps5-native-app-boilerplate](https://github.com/blackbearreloaded/ps5-native-app-boilerplate) (BlackBearReloaded; its `gmtime_r` follows Howard Hinnant's public-domain `civil_from_days`) | GPL-3.0-or-later |
+| `native/console_curl.c`, `native/console_curl.h` | libcurl support for PS5 native titles, from [ps5-native-app-boilerplate](https://github.com/BlackBearRevived/ps5-native-app-boilerplate) (formerly `github.com/blackbearreloaded/ps5-native-app-boilerplate`) (BlackBearReloaded; its `gmtime_r` follows Howard Hinnant's public-domain `civil_from_days`) | GPL-3.0-or-later |
 | `native/ps5-app.ld` | linker layout, from ps5-native-app-boilerplate's `tooling/native/ps5-pie.ld`, with unwind-table symbols added | GPL-3.0-or-later |
 | `native/heap.c`, `native/posix_fixes.c`, `native/ps5_modules.c` | approach and parts adapted from the [Kodi port for PS5](https://github.com/VivaLaVent/kodi-ps5) (Team Kodi / VivaLaVent: `shims/native-app/heap_dmem.c`, `thread_stack.c`, `pipe_fallback.c`, `PS5ImeDialog.cpp`) | GPL-2.0-or-later |
 | `native/dlmalloc.c` | Doug Lea's malloc 2.8.6 | MIT-0 |
-| `third_party/hui/` | [ps5-homebrew-ui](https://github.com/blackbearreloaded/ps5-homebrew-ui) (BlackBearReloaded), the OpenGL interface toolkit: renderer, controller input, text and shape drawing, glyphs, PS5 display and pad code; vendored at commit `4bd9425` (see `third_party/hui/VERSION.txt`) with a small addition (a texture-update call for video frames). Its own notices are `third_party/hui/THIRD_PARTY_NOTICES.md`; the shape shader follows Inigo Quilez's published 2D distance functions (MIT); `stb_truetype` and `stb_image_write` (Sean Barrett, public domain / MIT) are in it and are used only by host tools, not linked into the app | GPL-3.0-or-later |
+| `third_party/hui/` | [ps5-homebrew-ui](https://github.com/BlackBearRevived/ps5-homebrew-ui) (formerly `github.com/blackbearreloaded/ps5-homebrew-ui`) (BlackBearReloaded), the OpenGL interface toolkit: renderer, controller input, text and shape drawing, glyphs, PS5 display and pad code; vendored at commit `4bd9425` (see `third_party/hui/VERSION.txt`) with a small addition (a texture-update call for video frames). Its own notices are `third_party/hui/THIRD_PARTY_NOTICES.md`; the shape shader follows Inigo Quilez's published 2D distance functions (MIT); `stb_truetype` and `stb_image_write` (Sean Barrett, public domain / MIT) are in it and are used only by host tools, not linked into the app | GPL-3.0-or-later |
 | `native/hui_runtime_shims.c` | process-level runtime shims for the OpenGL runtime, from ps5-homebrew-ui's `src/runtime/runtime_shims.c` (itself adapted from ps5-opengl's `native-app/runtime_shims.c`) | GPL-3.0-or-later |
 | `third_party/json.hpp` | [nlohmann/json](https://github.com/nlohmann/json) 3.11.3 (Niels Lohmann) | MIT |
 | `third_party/stb_image.h` | [stb_image](https://github.com/nothings/stb) 2.30 (Sean Barrett): loads the artwork and icons | MIT / public domain |
-| `src/hwdec_ps5.cpp` (hardware video decoding), `native/stubs/videodec2.c` | ported from [Nuvio PS5](https://github.com/theghostonline/Nuvio-PS5) (`app/engine/media/src/evo_vdec_native.c`, Husam Osman, itself built on an open-source GPL-3.0 PS5 media player); the libSceVideodec2 structures and call sequence come from there and from [ProsperoLight](https://github.com/blackbearreloaded/ProsperoLight) (BlackBearReloaded) and [SharpProspero](https://github.com/SvenGDK/SharpProspero) (SvenGDK) | GPL-3.0-or-later |
+| `src/hwdec_ps5.cpp` (hardware video decoding), `native/stubs/videodec2.c` | ported from [Nuvio PS5](https://github.com/theghostonline1/Nuvio-PS5) (formerly `github.com/theghostonline/Nuvio-PS5`) (`app/engine/media/src/evo_vdec_native.c`, Husam Osman, itself built on an open-source GPL-3.0 PS5 media player); the libSceVideodec2 structures and call sequence come from there and from [ProsperoLight](https://github.com/blackbearreloaded/ProsperoLight) (BlackBearReloaded) and [SharpProspero](https://github.com/SvenGDK/SharpProspero) (SvenGDK) | GPL-3.0-or-later |
 | `src/netstream.cpp` (several connections for big files) | the approach and sizes of Nuvio PS5's `evo_parallel_io.c`, its read-ahead in memory and the way it tries a failed piece again | GPL-3.0-or-later |
-| `src/audio_pick.h`, `gl/session_watch.cpp` (automatic subtitles), `gl/hdr_out.cpp` (10-bit SDR conversion on the GPU) | the audio-track ranking (`nuvio_pick_audio_stream`), the subtitle auto-selection (`auto_select_subtitles`) and the `video_yuv_p010_sdr` pipeline of [Nuvio PS5](https://github.com/theghostonline/Nuvio-PS5) (`app/src/nuvio_player.cpp`, Husam Osman); reimplemented here | GPL-3.0-or-later |
+| `src/audio_pick.h`, `gl/session_watch.cpp` (automatic subtitles), `gl/hdr_out.cpp` (10-bit SDR conversion on the GPU) | the audio-track ranking (`nuvio_pick_audio_stream`), the subtitle auto-selection (`auto_select_subtitles`) and the `video_yuv_p010_sdr` pipeline of [Nuvio PS5](https://github.com/theghostonline1/Nuvio-PS5) (formerly `github.com/theghostonline/Nuvio-PS5`) (`app/src/nuvio_player.cpp`, Husam Osman); reimplemented here | GPL-3.0-or-later |
 | `src/debrid.cpp`, `src/debrid.h`, `gl/session_debrid.cpp` (Real-Debrid and Torbox) | ported from the debrid code of the Nuvio TV web app, [NuvioTVSmart](https://github.com/NuvioMedia/NuvioTVSmart) (NuvioMedia): `js/core/debrid/*`, `js/data/remote/api/debridApi.js` | GPL-3.0 |
 | `gl/hdr_out.cpp`, `gl/hdr_out.hpp` (HDR output), `gl/vrr.cpp`, `gl/vrr.hpp` (refresh-rate matching), `gl/gpu_upload.cpp` (video planes as rectangle textures) | the approach, the colour maths (HLG to PQ, the interface's sRGB curve, the HDR format words) and the rule for when HDR is switched on, from [PS5MC](https://github.com/VivaLaVent/PS5MC) (Team Kodi, VivaLaVent: `xbmc/windowing/ps5/HdrOutputPS5.cpp`, `xbmc/platform/ps5/VideoOutInfo.cpp`, patches 0007 to 0014 and `gl_gui_composite.frag`); the in-place HDR switch itself comes from [EVO Player](https://github.com/sainsaji/EVO-PLAYER-PS5) (sainsaji, GPL-3.0). Reimplemented for this app's own renderer | GPL-2.0-or-later (PS5MC); GPL-3.0 (EVO Player) |
 | `gl/watched.cpp`, `gl/session_watch.cpp` (library sync), `src/stremio.cpp`, `src/torrent/engine.cpp` | follow the behaviour of [stremio-core](https://github.com/Stremio/stremio-core) (Smart Code OOD): the library item and watched bit field, `send_watched`, `fileMustInclude` and the streaming server's torrent settings. No code was copied | MIT |
@@ -60,11 +60,11 @@ license:
 | --- | --- |
 | [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk): compiler wrappers, headers, sysroot | GPL-3.0-or-later (FreeBSD headers BSD) |
 | [LLVM/Clang/lld](https://llvm.org/) 18 | Apache-2.0 WITH LLVM-exception |
-| [ps5-native-app-boilerplate](https://github.com/blackbearreloaded/ps5-native-app-boilerplate) (BlackBearReloaded): native-app converter, signer, asset validation; its converter and FSELF writer are derived from [SharpProspero](https://github.com/SvenGDK/SharpProspero) (SvenGDK) | GPL-3.0-or-later; GPL-3.0 |
+| [ps5-native-app-boilerplate](https://github.com/BlackBearRevived/ps5-native-app-boilerplate) (formerly `github.com/blackbearreloaded/ps5-native-app-boilerplate`) (BlackBearReloaded): native-app converter, signer, asset validation; its converter and FSELF writer are derived from [SharpProspero](https://github.com/SvenGDK/SharpProspero) (SvenGDK) | GPL-3.0-or-later; GPL-3.0 |
 | [MkPFS](https://github.com/PSBrew/MkPFS) (PSBrew): packs the `.ffpfsc` image | GPL-3.0 |
 | [DirectXTex texconv](https://github.com/microsoft/DirectXTex) (Microsoft): converts the home-screen pictures | MIT |
 | [librsvg](https://gitlab.gnome.org/GNOME/librsvg) `rsvg-convert`: renders the UI icons (`tools/make_icons.sh`) | LGPL-2.1-or-later |
-| [ps5-homebrew-ui](https://github.com/blackbearreloaded/ps5-homebrew-ui): its `tools/fetch-opengl-sdk.sh` downloads the pinned ps5-opengl SDK | GPL-3.0-or-later |
+| [ps5-homebrew-ui](https://github.com/BlackBearRevived/ps5-homebrew-ui) (formerly `github.com/blackbearreloaded/ps5-homebrew-ui`): its `tools/fetch-opengl-sdk.sh` downloads the pinned ps5-opengl SDK | GPL-3.0-or-later |
 | [Pillow](https://python-pillow.org/): draws the sample artwork for the screen-preview tool (`tools/preview/make_sample_art.py`) | MIT-CMU (HPND) |
 
 ## Assets in `app/`
@@ -78,7 +78,7 @@ license:
 | Baked interface fonts (`third_party/hui/assets/fonts/*.huifont`, distance-field renderings made by the toolkit) | Inter, Montserrat, DejaVu Sans Mono (Bitstream, DejaVu), Press Start 2P, Patrick Hand | SIL Open Font License 1.1; Bitstream Vera license for DejaVu (texts beside the files) |
 | Interface sounds (`app/sounds/glass/`) | the "glass" sound set of ps5-homebrew-ui (originally ProsperoEden, BlackBearReloaded), generated with ElevenLabs Sound Effects v2 for those projects and prepared by the toolkit's tools; played by the toolkit's mixer (`third_party/hui/src/audio`) | GPL-3.0-or-later, as stated in `third_party/hui/THIRD_PARTY_NOTICES.md` |
 | Hebrew and Thai fonts (`app/fonts/NotoSansHebrew-*`, `app/fonts/NotoSansThai-*`), CJK fonts (`app/fonts/NotoSans{JP,SC,TC,KR}-Subset.ttf`) | Noto Sans Hebrew and Noto Sans Thai (Google); the CJK ones are Noto Sans CJK / Source Han Sans (Google, Adobe). Subsets made for subtitles: fixed at one weight and cut down to the characters of the common legacy character sets | SIL Open Font License 1.1 (`app/fonts/NotoSansExtra-NOTICE.txt`, `app/fonts/OFL.txt`) |
-| Arabic font (`app/fonts/NotoNaskhArabicUI-*`) | Noto Naskh Arabic UI (Google), as shipped by [Nuvio PS5](https://github.com/theghostonline/Nuvio-PS5) | SIL Open Font License 1.1 (`app/fonts/NotoNaskhArabicUI-NOTICE.txt`) |
+| Arabic font (`app/fonts/NotoNaskhArabicUI-*`) | Noto Naskh Arabic UI (Google), as shipped by [Nuvio PS5](https://github.com/theghostonline1/Nuvio-PS5) (formerly `github.com/theghostonline/Nuvio-PS5`) | SIL Open Font License 1.1 (`app/fonts/NotoNaskhArabicUI-NOTICE.txt`) |
 | `app/ca-bundle.crt` | Mozilla's CA certificate list, as distributed by curl | MPL-2.0 |
 | Home-screen pictures (`app/sce_sys/pic0*`, `pic1*`) | this project's own artwork: the interface's violet light (rendered by `tools/preview`) with the Stremio logo | the design is ours; the Stremio logo is Stremio's trademark |
 
@@ -94,6 +94,11 @@ of the OpenGL SDK, so they ship inside the `.ffpfsc`.
 Real-Debrid (`api.real-debrid.com`) and Torbox (`api.torbox.app`) are services of their
 own companies; the app only calls their public interfaces with the user's own key or
 account. Every addon is the user's, and is not part of this app.
+
+When the intro and the credits of an episode start comes from the file's own chapters or from
+[IntroDB](https://introdb.app) (`api.introdb.app`), whose data is under the Open Database
+License (ODbL). The app asks it with the episode's IMDb number, season and episode, and
+includes none of its data.
 
 The app talks to Stremio's public services (`api.strem.io` for the account,
 library and addon collection, `link.stremio.com` for sign-in) and to the addons

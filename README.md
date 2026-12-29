@@ -4,34 +4,14 @@
 [![Join us on Discord](https://img.shields.io/badge/Discord-Join_us-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/fJzFmvFqVf)
 
 > [!IMPORTANT]
-> **Version 1.5 has a new page for films and series,** with pickers for the add-on and the
-> quality. See [What's new in 1.5](https://github.com/Sp9nky/unofficial-stremio-ps5-port/releases/tag/v1.5).
+> **Updating inside the app from 1.2 or older?** It takes two steps: first to
+> [1.3](https://github.com/Sp9nky/unofficial-stremio-ps5-port/releases/tag/v1.3), then to the newest version.
 >
-> **Version 1.4 gives back the 19 GB of storage older versions reserved.** See
-> [What's new in 1.4](https://github.com/Sp9nky/unofficial-stremio-ps5-port/releases/tag/v1.4).
+> **Coming from 0.x?** Remove it first. Since 1.0 the app is in the **Games** section of the
+> home screen, no longer under Media.
 >
-> **Version 1.3.1 has a redesigned player.** See [What's new in 1.3.1](https://github.com/Sp9nky/unofficial-stremio-ps5-port/releases/tag/v1.3.1).
->
-> **Version 1.3 changes how the app is installed and updated:** releases now ship a
-> `.zip` of the app folder. See [What's new in 1.3](https://github.com/Sp9nky/unofficial-stremio-ps5-port/releases/tag/v1.3).
->
-> **Version 1.2 fixes a crash on HLS (`.m3u8`) streams**, such as live streams from addons.
-> See [What's new in 1.2](https://github.com/Sp9nky/unofficial-stremio-ps5-port/releases/tag/v1.2).
->
-> **Version 1.1 fixes HDR, Real-Debrid and Torbox**, adds a sign-in screen, profiles and
-> in-app updates. See [What's new in 1.1](https://github.com/Sp9nky/unofficial-stremio-ps5-port/releases/tag/v1.1).
->
-> **Version 1.0 was a full redesign of the app.** Every screen was rebuilt from
-> scratch. See [What's new in 1.0](https://github.com/Sp9nky/unofficial-stremio-ps5-port/releases/tag/v1.0).
->
-> **Stremio now lives in the Games section of the PlayStation home screen.** From
-> 1.0 it is a game-type title (before, it was under Media). If you have an older
-> version, remove it first: see [Install](#install).
->
-> **Since version 0.2.0, no Stremio streaming server is needed.**
-> <ins>**The app streams movies and TV shows directly on the console**</ins>:
-> torrents are downloaded by the app's own built-in torrent engine, and
-> direct links (e.g. debrid services) play straight from their source.
+> **No Stremio streaming server is needed.** Torrents are downloaded by the app's own torrent
+> engine, and direct links (debrid services, for example) play straight from their source.
 
 A Stremio client for jailbroken PlayStation 5 consoles, running as a native
 app on the home screen: browse your catalogs and library, pick a stream, and
@@ -79,13 +59,19 @@ What's new in each version: see the [releases](https://github.com/Sp9nky/unoffic
   and library sync from your account.
 - **Board, Discover, Library, Addons, Settings** pages in Stremio's colours,
   with poster art, wallpapers and smooth scrolling.
-- **Search** with the PS5's on-screen keyboard.
+- **Search** with the PS5's on-screen keyboard; what you type shows in the search bar at once.
 - **Title pages** in the colours of the artwork, with seasons and episodes, and pickers
   for the add-on and the quality (4K, 1080p, 720p, ...) of the streams.
 - **Player** (FFmpeg, hardware decoding) with subtitles (from addons), audio
-  track selection, seeking, and resume (Continue Watching).
-- **Usenet streams** from addons that send an NZB with your provider's servers: the app gets the articles itself, over TLS, just ahead of what
-  you're watching. Plain, split and uncompressed RAR releases play, also password-protected ones
+  track selection, seeking, and resume (Continue Watching). It takes the colours of the
+  title's artwork and shows its logo.
+- **Skip intro** and **next episode**: a button when the intro of an episode starts, and a card
+  with the next one at the credits. The times come from the file or from
+  [IntroDB](https://introdb.app); nothing is skipped by itself, and Settings turns both off.
+- **HDR**: HDR10 and HLG videos go out as real HDR when the screen supports it.
+- **Real-Debrid and Torbox**: Real-Debrid through your addon, Torbox connected in Settings.
+- **Usenet streams** from addons that send an NZB with your provider's servers: the app gets the
+  articles itself, over TLS, just ahead of what you're watching. Plain, split and uncompressed RAR releases play, also password-protected ones
   when the NZB has the password. The best ones are looked up at your provider first, and those
   that are gone leave the list.
 - **Torrent statistics** (peers, speed, progress) while a torrent starts.
@@ -97,10 +83,11 @@ What's new in each version: see the [releases](https://github.com/Sp9nky/unoffic
 
 - A jailbroken PS5 that can run homebrew titles, with
   [ShadowMountPlus](https://github.com/drakmor/ShadowMountPlus) (or another
-  tool that mounts `.ffpfsc` images) and fake-signed app support (e.g.
+  tool that registers app folders from `/data/homebrew/`) and fake-signed app support (e.g.
   [kstuff](https://github.com/EchoStretch/kstuff) /
   [etaHEN](https://github.com/etaHEN/etaHEN)).
-  Developed and tested on firmware **11.60**.
+- It should work on every firmware that can run homebrew titles this way. It has been tested on
+  **11.60** and **13.60**; others are not confirmed.
 
 ## Install
 
@@ -109,16 +96,13 @@ What's new in each version: see the [releases](https://github.com/Sp9nky/unoffic
    `/data/homebrew/` on the console (FTP, PS5 Upload, ...).
 2. ShadowMountPlus registers it (and restores `eboot.bin`'s execute permission):
    start **Stremio** from the **Games** section of the home screen.
-3. In **Settings**, sign in to your Stremio account.
+3. Sign in to your Stremio account on the first screen (QR code or link), or choose
+   **Continue without account**. You can also sign in later in **Settings**.
 
 Keep only one copy: delete any old `PPSA77711.ffpfsc` before copying the folder.
 
 You can update inside the app (**Settings, Check for updates**, or the message at
 start-up). To update by hand, close Stremio first, then replace the folder.
-
-> [!NOTE]
-> Version 1.0 keeps the title ID `PPSA77711`, but it is a game-type title: it
-> appears in the **Games** section, where 0.x was under Media.
 
 The app keeps its settings, artwork cache and log in its
 own storage (`/download0/stremio`, 512 MB), the same place as before, so
@@ -147,6 +131,9 @@ your sign-in should carry over; if it doesn't, sign in again.
 | | Touchpad | pause / play |
 | | D-pad, ✕ | move between the buttons on screen, press one (pause / play when they are hidden) |
 | | D-pad down | hide the buttons |
+| Skip intro | ✕ | skip the intro |
+| Next episode card | ✕ / ○ | play the next episode / hide the card and keep watching |
+| Both, with the player's buttons open | D-pad up / down | go to them / back to the buttons |
 | Player menus | D-pad up / down, ✕ | move, choose |
 | | D-pad right / left | from the subtitles to their size and timing, and back |
 | | L1 / R1 | a page up / down |
@@ -164,10 +151,10 @@ Builds run on Linux or WSL (Ubuntu 24.04 tested):
 The script installs what it needs (clang 18, the
 [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk) with its prebuilt
 libraries,
-[ps5-native-app-boilerplate](https://github.com/blackbearreloaded/ps5-native-app-boilerplate)
+[ps5-native-app-boilerplate](https://github.com/BlackBearRevived/ps5-native-app-boilerplate) (formerly `github.com/blackbearreloaded/ps5-native-app-boilerplate`)
 for the PS5 tooling, and, through
-[ps5-homebrew-ui](https://github.com/blackbearreloaded/ps5-homebrew-ui)'s own
-script, the [ps5-opengl](https://github.com/BlackBearRevived/ps5-opengl) SDK,
+[ps5-homebrew-ui](https://github.com/BlackBearRevived/ps5-homebrew-ui) (formerly `github.com/blackbearreloaded/ps5-homebrew-ui`),
+whose own script gets the [ps5-opengl](https://github.com/BlackBearRevived/ps5-opengl) SDK,
 a pinned release that is checked against its SHA-256), then writes:
 
 - `dist/PPSA77711.ffpfsc`: the app as one image file, for `/data/homebrew/`
@@ -189,13 +176,13 @@ console's GPU. A native title runs in a sandbox with a minimal C runtime, so
 
 - `heap.c`: the malloc heap in direct memory (a title's flexible memory is
   only a few hundred MB), 32-byte aligned, leaving room for the video decoder;
-- `posix_fixes.c`: 8 MB thread stacks, `pipe()` as a socket pair;
+- `posix_fixes.c`: thread stacks (8 MB, or 1 MB for threads that only wait), `pipe()` as a socket pair;
 - `console_curl.c`: name lookup through the console's resolver, socket fixes;
 - `kernel_mem.c`: memory mapping through the console's own library;
-- `ps5_modules.c`: loads the on-screen keyboard module before first use;
+- `ps5_modules.c`: loads the on-screen keyboard modules before first use;
 - `hui_runtime_shims.c`: the process-level shims the OpenGL runtime needs;
 - `stubs/`: link stubs for system modules the SDK has none for (the video
-  decoder).
+  decoder and the keyboard that types into the search bar).
 
 `native/check_imports.py` lists any system function that would resolve to a
 module the console doesn't load into an app.
@@ -212,10 +199,12 @@ src/          what is underneath: the Stremio API, HTTP, the FFmpeg player and h
 src/torrent/  the built-in torrent engine and the player's torrent input
 src/usenet/   the Usenet engine: NZB, NNTP, yEnc, RAR volumes, and the player's Usenet input
 native/       native PS5 build: link script, runtime fixes, stubs
+updater/      the helper that puts a downloaded update in place while the app is closed
 third_party/  hui (ps5-homebrew-ui, vendored), nlohmann/json, stb_image
 app/          what the console reads: icons, fonts, certificates, the home-screen
               icon and pictures (sce_sys), licenses/ (license texts shipped inside the app)
-tools/        preview/ (renders the screens on a PC), make_icons.sh (icons from
+tools/        tests/ (each run_*_test.sh is one test), preview/ (renders the screens on a PC),
+              make_thai_table.py (where Thai marks go), make_icons.sh (icons from
               stremio-icons), make_boot_art.py and make_dds.ps1 (the boot screen's name and
               the console's start-up pictures)
 ```
@@ -255,7 +244,7 @@ developers; thank you to all of them:
 
 - **[IntroDB](https://introdb.app)** and the people who fill it in: when intros and credits start
   and end. The app asks it with an episode's IMDb number, season and episode, and nothing else.
-- **BlackBearReloaded**: [ps5-homebrew-ui](https://github.com/blackbearreloaded/ps5-homebrew-ui),
+- **BlackBearReloaded**: [ps5-homebrew-ui](https://github.com/BlackBearRevived/ps5-homebrew-ui) (formerly `github.com/blackbearreloaded/ps5-homebrew-ui`),
   the OpenGL interface toolkit this version is built on (renderer, controller
   input, text and shapes, runtime shims; vendored in `third_party/hui`), and its
   sound mixer and the *Glass* interface sounds (from ProsperoEden, generated with
@@ -263,7 +252,7 @@ developers; thank you to all of them:
   [ps5-opengl](https://github.com/BlackBearRevived/ps5-opengl), which makes
   OpenGL 4.6 run on the PS5, together with [Mesa](https://mesa3d.org/) and
   OpenGNM PSBC; and
-  [ps5-native-app-boilerplate](https://github.com/blackbearreloaded/ps5-native-app-boilerplate),
+  [ps5-native-app-boilerplate](https://github.com/BlackBearRevived/ps5-native-app-boilerplate) (formerly `github.com/blackbearreloaded/ps5-native-app-boilerplate`),
   the native-app foundation and tooling (with parts derived from
   [SharpProspero](https://github.com/SvenGDK/SharpProspero) by SvenGDK). The
   self-update notes of its [ProsperoStore](https://github.com/blackbearreloaded/ProsperoStore)
@@ -278,7 +267,7 @@ developers; thank you to all of them:
   is switched on (only for HDR10 and HLG video, and only when the display link reports
   HDR), the HLG-to-PQ and interface-compositing maths, refresh-rate matching on VRR
   links, and sending video to the GPU as rectangle textures.
-- [Nuvio PS5](https://github.com/theghostonline/Nuvio-PS5) (Husam Osman): the
+- [Nuvio PS5](https://github.com/theghostonline1/Nuvio-PS5) (formerly `github.com/theghostonline/Nuvio-PS5`) (Husam Osman): the
   hardware video decoding and parallel downloads were ported from it; in 1.1 also the
   choice of the audio track, the automatic subtitles, the 10-bit SDR video path, the
   read-ahead in memory and how a failed download piece is tried again. Its Nuvio TV web
