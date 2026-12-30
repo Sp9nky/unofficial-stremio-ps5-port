@@ -95,6 +95,7 @@ struct SettingRow
     std::string value; // shown on the right
     bool on = false;   // for toggles
     std::string help;  // what it does, shown beside the list
+    std::string verb;  // on its button, where "Open", "Change" or "Switch" is not the word
 };
 
 struct SettingsContent

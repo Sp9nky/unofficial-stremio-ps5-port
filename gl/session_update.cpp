@@ -1,11 +1,12 @@
-// Updating the app. The check picks the newest release with the app's .zip (src/update_pick.h); on
-// "Update now" the app downloads that zip and hands it, piece by piece, to a helper program that the
-// console's payload loader runs outside the sandbox (updater/main.cpp). The helper checks and unpacks
-// it and, once the app has closed, puts the folder in place of the installed image or folder in
-// /data/homebrew.
+// Updating the app. The check picks the newest release with the app's .zip (src/update_pick.h). On
+// "Update now" the app downloads that zip, checks and unpacks it, puts the new version into its own folder
+// in /data/homebrew and starts again from it (updater/in_place.h). Where it can not write there, it hands the
+// zip, piece by piece, to a helper program that the console's payload loader runs outside the sandbox
+// (updater/main.cpp), which does the same once the app has closed, and opens it again.
 
 #include "session.hpp"
 
+#include "../updater/in_place.h"
 #include "helper_link.h"
 #include "http.h"
 #include "sha256.h"
@@ -15,9 +16,13 @@
 
 #include <atomic>
 #include <cstdio>
+#include <memory>
 #include <mutex>
 #include <sys/socket.h>
 #include <unistd.h>
+#ifdef PLATFORM_PS5_NATIVE
+#include <sys/sysctl.h>
+#endif
 
 namespace sx
 {
@@ -41,6 +46,7 @@ struct Session::UpdateJob
     std::string error;
     double started = 0.0;
     double closing_since = 0.0;
+    bool restart = false; // the new version is in the app's folder: start again from it
 };
 
 namespace
@@ -189,12 +195,41 @@ void Session::update_check(bool manual)
 namespace
 {
 
-// Runs the helper and asks it something (src/helper_link.h).
-int ask_helper(const std::string &elf, const std::string &question, const char *expect, std::string *why)
+// As in updater/main.cpp.
+constexpr const char *kHome = "/data/homebrew", *kWork = "/data/stremio-update", *kLog = "/data/stremio-update.log";
+
+// Also to the helper's log, so that one file tells the whole story.
+void update_log(const std::string &line)
+{
+    dlog("update: %s", line.c_str());
+    if (FILE *f = std::fopen(kLog, "a"))
+    {
+        std::fprintf(f, "[stremio %s] %s\n", kAppVersion, line.c_str());
+        std::fclose(f);
+    }
+}
+
+std::string firmware()
+{
+    std::uint32_t v = 0; // 13.60 is 0x1360....
+#ifdef PLATFORM_PS5_NATIVE
+    std::size_t size = sizeof(v);
+    sysctlbyname("kern.sdk_version", &v, &size, nullptr, 0);
+#endif
+    char text[16];
+    std::snprintf(text, sizeof(text), "%x.%02x", v >> 24, (v >> 16) & 0xff);
+    return text;
+}
+
+// Runs a helper and asks it something (src/helper_link.h).
+int ask_helper(const std::string &file, const std::string &question, const char *expect, helper::No *no)
 {
     std::string program;
-    read_file(elf, program);
-    return helper::ask(program, question, expect, why);
+    read_file(file, program);
+    const int fd = helper::ask(program, question, expect, no);
+    if (fd < 0 && !no->refused)
+        update_log("no helper on firmware " + firmware() + ": " + no->why);
+    return fd;
 }
 
 // The settings, as "profiles.json" and "profiles/<id>/<name>.json", the list of profiles first.
@@ -255,24 +290,27 @@ void Session::restore_settings()
         dlog("storage: %zu settings files put back", names.size());
         welcome_ = "The storage is free. You are still signed in.";
     }
-    // They hold the sign-in, so they don't stay in the app's folder. This sandbox may not write there: the helper does it.
-    g_tasks.run([elf = base_dir_ + "/stremio-updater.bin"]() {
-        std::string why;
-        const int fd = ask_helper(elf, std::string("SXC1\n") + kTitleId + "\n", "removed", &why);
+    // They hold the sign-in, so they don't stay in the app's folder. Where the app may not write there, the helper does it.
+    g_tasks.run([app = base_dir_]() {
+        if (sxu::remove_tree(app + "/restore", app))
+            return;
+        helper::No no;
+        const int fd = ask_helper(app + "/stremio-updater.bin", std::string("SXC1\n") + kTitleId + "\n", "removed", &no);
         if (fd < 0)
-            return dlog("storage: the kept settings stay for now: %s", why.c_str());
+            return dlog("storage: the kept settings stay for now: %s", no.why.c_str());
         close(fd);
     });
 }
 
-// Once per start: is the storage still the old size, and can ShadowMountPlus register the app again?
+// Once per start: is the storage still the old size, can ShadowMountPlus register the app again, and does the helper start?
+// Only then it is offered: without the helper nothing can do it, and the next start looks again.
 void Session::storage_check()
 {
     std::string asked;
     if (read_file(data_dir_ + "/storage-asked", asked) && now_epoch_ms() - std::atoll(asked.c_str()) < 24ll * 3600 * 1000)
         return;
     bg<std::uint64_t>(
-        []() -> std::uint64_t {
+        [elf = base_dir_ + "/stremio-updater.bin"]() -> std::uint64_t {
             const HttpResponse r = http_post_json("http://127.0.0.1:10101/api/v1/games/info", json{{"title_id", kTitleId}}.dump(), 5);
             const json j = r.ok() ? json::parse(r.body, nullptr, false) : json();
             if (!j.is_object())
@@ -281,7 +319,14 @@ void Session::storage_check()
             if (!jbool(game, "can_uninstall") || !jbool(game, "source_available") || jstr(game, "source_type") != "folder")
                 return 0;
             const std::uint64_t size = static_cast<std::uint64_t>(jnum(game, "download_size_bytes"));
-            return size > (2ull << 30) ? size : 0;
+            if (size <= (2ull << 30))
+                return 0;
+            helper::No no;
+            const int fd = ask_helper(elf, "", "hello", &no);
+            if (fd < 0)
+                return 0;
+            close(fd);
+            return size;
         },
         [this](std::uint64_t &size) {
             if (size > 0)
@@ -311,10 +356,11 @@ void Session::storage_start()
         if (count == 0)
             return fail("Your settings could not be read.");
         const std::string text = std::string("SXF1\n") + kTitleId + "\n" + std::to_string(pid) + "\n" + std::to_string(count) + "\n" + files;
-        std::string why, line;
-        const int fd = ask_helper(elf, text, "saved", &why);
+        helper::No no;
+        std::string line;
+        const int fd = ask_helper(elf, text, "saved", &no);
         if (fd < 0)
-            return fail(why);
+            return fail(no.why);
         if (!send_all(fd, "apply\n", 6) || !read_line(fd, &line) || line != "applying")
         {
             close(fd);
@@ -336,6 +382,11 @@ void Session::welcome()
         if (!before.empty() && welcome_.empty())
             welcome_ = std::string("Stremio was updated to version ") + kAppVersion;
         write_file(path, kAppVersion);
+        // The home screen has its own copies of the app's version and pictures. Only the helper can write there.
+        g_tasks.run([elf = base_dir_ + "/stremio-updater.bin"]() {
+            helper::No no;
+            close(ask_helper(elf, std::string("SXR1\n") + kTitleId + "\n", "refreshed", &no));
+        });
     }
     if (!welcome_.empty())
         say(welcome_, 6.0);
@@ -355,21 +406,29 @@ void Session::update_start()
     update_dialog.detail = "Starting...";
     update_dialog.left.clear();
     const UpdateOffer offer = *update_offer_;
-    const std::string elf = base_dir_ + "/stremio-updater.bin";
     const long pid = static_cast<long>(getpid());
-    g_tasks.run([job, offer, elf, pid]() {
+    g_tasks.run([job, offer, app = base_dir_, pid]() {
         const auto fail = [&](const std::string &why) {
             std::lock_guard<std::mutex> g(job->lock);
             job->error = why;
             job->phase = UpdateJob::failed;
         };
-        std::string why;
-        char head[900];
-        std::snprintf(head, sizeof(head), "SXU2\n%s\n%ld\n%llu\n%s\n%s\n", kTitleId, pid, static_cast<unsigned long long>(offer.size),
-                      offer.sha256.c_str(), offer.version.c_str());
-        const int fd = ask_helper(elf, head, "ready", &why);
-        if (fd < 0)
+        auto own = std::make_unique<sxu::InPlace>(kHome, kWork, kLog, kTitleId, app + "/eboot.bin");
+        int fd = -1;
+        if (const std::string why = own->begin(); why == sxu::kBusy)
             return fail(why);
+        else if (!why.empty())
+        {
+            update_log("not by the app itself: " + why);
+            own.reset();
+            helper::No no;
+            char head[900];
+            std::snprintf(head, sizeof(head), "SXU2\n%s\n%ld\n%llu\n%s\n%s\n", kTitleId, pid, static_cast<unsigned long long>(offer.size),
+                          offer.sha256.c_str(), offer.version.c_str());
+            fd = ask_helper(app + "/stremio-updater.bin", head, "ready", &no);
+            if (fd < 0)
+                return fail(no.refused ? no.why : no.why + " If that does not help, install the new version by hand.");
+        }
         std::string line;
         job->phase = UpdateJob::downloading;
         Sha256 hash;
@@ -381,7 +440,7 @@ void Session::update_start()
                 return true;
             unsigned char len[4] = {static_cast<unsigned char>(pending.size() >> 24), static_cast<unsigned char>(pending.size() >> 16),
                                     static_cast<unsigned char>(pending.size() >> 8), static_cast<unsigned char>(pending.size())};
-            const bool ok = send_all(fd, len, 4) && send_all(fd, pending.data(), pending.size());
+            const bool ok = own ? own->write(pending.data(), pending.size()) : send_all(fd, len, 4) && send_all(fd, pending.data(), pending.size());
             pending.clear();
             if (!ok)
                 lost = true;
@@ -408,7 +467,7 @@ void Session::update_start()
         if (!flush() || lost)
         {
             close(fd);
-            return fail("The update stopped. Please try again.");
+            return fail(own ? "The update could not be saved. Is there enough free space on the console?" : "The update stopped. Please try again.");
         }
         if (!r.ok() || received != offer.size || hash.finish() != offer.sha256)
         {
@@ -417,6 +476,19 @@ void Session::update_start()
         }
         const unsigned char end[4] = {0, 0, 0, 0};
         job->phase = UpdateJob::installing;
+        if (own)
+        {
+            std::string error = own->unpack();
+            if (error.empty())
+                error = own->swap();
+            update_log(error.empty() ? "updated to " + offer.version + " by the app itself" : "not updated: " + error);
+            if (!error.empty())
+                return fail("The new version could not be installed. Please try again.");
+            job->restart = true;
+            job->closing_since = now_seconds();
+            job->phase = UpdateJob::closing;
+            return;
+        }
         if (!send_all(fd, end, 4) || !read_line(fd, &line))
         {
             close(fd);
@@ -488,13 +560,14 @@ void Session::update_poll()
             update_dialog.phase = UpdateState::Phase::closing;
             cue(hui::audio::Cue::saved);
         }
-        update_dialog.progress = static_cast<float>(std::min(1.0, (now - job.closing_since) / 4.6)); // full as it closes
-        // The message is on screen long enough to read, then the app closes; the helper takes over.
-        if (now - job.closing_since > 5.0)
+        // The message is on screen long enough to read, then the app starts again, or closes and the helper takes over.
+        const double shown = job.restart ? 3.0 : 5.0;
+        update_dialog.progress = static_cast<float>(std::min(1.0, (now - job.closing_since) / (shown - 0.4))); // full as it closes
+        if (now - job.closing_since > shown)
         {
             save_prefs();
             save_progress();
-            exit_ = true;
+            (job.restart ? restart_ : exit_) = true;
         }
     }
     else if (phase == UpdateJob::failed)

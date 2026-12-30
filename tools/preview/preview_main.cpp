@@ -1710,7 +1710,7 @@ int main(int argc, char **argv)
         u.phase = sx::UpdateState::Phase::closing;
         dialog(u, 0.0f, "update-6-closing");
         u.phase = sx::UpdateState::Phase::failed;
-        u.message = "The payload loader could not run the helper program. Restart the console, run your jailbreak again and try once more.";
+        u.message = "The payload loader (port 9021) is not running. Restart the console, run your jailbreak again and try once more. If that does not help, install the new version by hand.";
         dialog(u, 0.0f, "update-7-failed");
         u.phase = sx::UpdateState::Phase::current;
         dialog(u, 0.0f, "update-8-current");

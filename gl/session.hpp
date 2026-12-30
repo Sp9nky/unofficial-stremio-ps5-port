@@ -105,6 +105,10 @@ class Session
     {
         return prefs_.ui_sounds;
     }
+    bool wants_restart() const // into the version that is in the app's folder now
+    {
+        return restart_;
+    }
     bool wants_exit() const
     {
         return exit_;
@@ -342,6 +346,7 @@ class Session
     // addons, settings
     void refresh_addons();
     void refresh_settings();
+    void look_at_cache(bool clear = false); // how much there is, or away with it
     void open_dropdown(const std::string &title, const std::vector<std::string> &options, int active,
                        std::function<void(int)> chosen);
     void login_start();
@@ -437,7 +442,8 @@ class Session
     unsigned changed_ = 0;
     Page page_ = Page::board; // the page on show
     std::optional<Page> goto_;
-    bool exit_ = false;
+    bool exit_ = false, restart_ = false;
+    std::int64_t cache_bytes_ = -1; // the pictures and torrent files on disk; negative: not looked yet
     std::vector<hui::audio::Cue> cues_;
     std::optional<std::pair<Title, std::string>> open_req_;
     std::string want_streams_video_; // open_title: show these streams as soon as the details are in

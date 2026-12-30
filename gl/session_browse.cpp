@@ -557,6 +557,8 @@ void Session::page_opened(Page page)
         enter_discover();
     else if (page == Page::library && signed_in() && !library_loaded_)
         load_library();
+    else if (page == Page::settings)
+        look_at_cache();
 }
 
 void Session::enter_discover()

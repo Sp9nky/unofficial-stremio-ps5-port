@@ -4,8 +4,8 @@
 [![Join us on Discord](https://img.shields.io/badge/Discord-Join_us-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/fJzFmvFqVf)
 
 > [!IMPORTANT]
-> **Updating inside the app from 1.2 or older?** It takes two steps: first to
-> [1.3](https://github.com/Sp9nky/unofficial-stremio-ps5-port/releases/tag/v1.3), then to the newest version.
+> **An error while updating?** This is known for version 1.6.1 and older ("The helper did not answer"), above
+> all on firmware 14: uninstall Stremio, then [install the newest version](#install).
 >
 > **Coming from 0.x?** Remove it first. Since 1.0 the app is in the **Games** section of the
 > home screen, no longer under Media.
@@ -92,7 +92,8 @@ What's new in each version: see the [releases](https://github.com/Sp9nky/unoffic
 ## Install
 
 1. Install **Stremio** from ProsperoStore, or download `PPSA77711.zip` from the
-   [Releases](../../releases) page, extract it, and copy the `PPSA77711` folder to
+   [Releases](../../releases/latest) page (not the `.ffpfsc`: that one is for the updater of
+   version 1.2 and older), extract it, and copy the `PPSA77711` folder to
    `/data/homebrew/` on the console (FTP, PS5 Upload, ...).
 2. ShadowMountPlus registers it (and restores `eboot.bin`'s execute permission):
    start **Stremio** from the **Games** section of the home screen.
@@ -104,9 +105,15 @@ Keep only one copy: delete any old `PPSA77711.ffpfsc` before copying the folder.
 You can update inside the app (**Settings, Check for updates**, or the message at
 start-up). To update by hand, close Stremio first, then replace the folder.
 
+If updating shows an error (known for 1.6.1 and older, above all on firmware 14): uninstall
+Stremio, delete `PPSA77711` or `PPSA77711.ffpfsc` from `/data/homebrew/`, and install the newest
+version. You only have to sign in again. From 1.6.2 on, Stremio updates itself without the
+helper that failed.
+
 The app keeps its settings, artwork cache and log in its
 own storage (`/download0/stremio`, 512 MB), the same place as before, so
-your sign-in should carry over; if it doesn't, sign in again.
+your sign-in should carry over; if it doesn't, sign in again. **Settings, Clear cache**
+deletes the saved pictures; the oldest also go by themselves.
 
 ## Controls
 
@@ -199,12 +206,14 @@ src/          what is underneath: the Stremio API, HTTP, the FFmpeg player and h
 src/torrent/  the built-in torrent engine and the player's torrent input
 src/usenet/   the Usenet engine: NZB, NNTP, yEnc, RAR volumes, and the player's Usenet input
 native/       native PS5 build: link script, runtime fixes, stubs
-updater/      the helper that puts a downloaded update in place while the app is closed
+updater/      installing an update: the app itself does it (in_place.h), or a helper outside it
+              where the app can't; the helper also frees up storage
 third_party/  hui (ps5-homebrew-ui, vendored), nlohmann/json, stb_image
 app/          what the console reads: icons, fonts, certificates, the home-screen
               icon and pictures (sce_sys), licenses/ (license texts shipped inside the app)
 tools/        tests/ (each run_*_test.sh is one test), preview/ (renders the screens on a PC),
-              make_thai_table.py (where Thai marks go), make_icons.sh (icons from
+              make_thai_table.py (where Thai marks go), newest_kit.sh (the firmwares the update
+              helper knows), make_icons.sh (icons from
               stremio-icons), make_boot_art.py and make_dds.ps1 (the boot screen's name and
               the console's start-up pictures)
 ```

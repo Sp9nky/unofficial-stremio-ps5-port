@@ -62,6 +62,11 @@ class TexCache
     // that will probably be wanted soon (the wallpapers around the cursor, the posters of the start screen). They
     // wait behind everything get() asked for. When get() asks for it later, it is a quick read from disk.
     void warm(const std::string &url, ArtKind kind);
+    // The files have been deleted: warm() fetches them again.
+    void forget_files()
+    {
+        warmed_.clear();
+    }
     // The picture itself, kept for the small ones a colour is picked from (logo, swatch): null until it is here.
     struct Pixels
     {

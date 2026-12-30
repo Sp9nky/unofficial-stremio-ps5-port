@@ -85,8 +85,13 @@ if ! [ -e "${GL_ARCHIVE%.tar.gz}/sdk/manifest.sha256" ] && ! [ -e "$GL_ARCHIVE" 
     mv "$GL_ARCHIVE.part" "$GL_ARCHIVE"
 fi
 
+# The start code of the update helper (gl/build.sh): the firmwares it knows. tools/newest_kit.sh keeps this the newest.
+# This one knows everything up to 14.42.
+SDK_SRC="${SDK_SRC:-$HOME/ps5-payload-sdk-src}"
+fetch_pinned "$SDK_SRC" https://github.com/ps5-payload-dev/sdk.git dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0
+
 # ---------------------------------------------------------------------------
-BOILERPLATE_DIR="$BP" KIT_DIR="$KIT" bash "$HERE/gl/build.sh" PPSA77711 "Stremio"
+BOILERPLATE_DIR="$BP" KIT_DIR="$KIT" SDK_SRC="$SDK_SRC" bash "$HERE/gl/build.sh" PPSA77711 "Stremio"
 echo
 echo "Done: copy dist/PPSA77711.ffpfsc to /data/homebrew/"
 echo "      (or the folder dist/PPSA77711 to /data/homebrew/PPSA77711)"

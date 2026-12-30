@@ -1,4 +1,5 @@
-# Builds the release .zip from this repository and signs a statement of which commit it came from, so anyone can check
+# Builds the release files from this repository (the .zip, and the .ffpfsc that the updater of version 1.2 and older asks
+# for) and signs a statement of which commit they came from, so anyone can check
 # a download with: gh attestation verify PPSA77711.zip --repo Sp9nky/unofficial-stremio-ps5-port
 # Started by hand. It publishes nothing: the file is tested on a console first, then attached to the release as it is.
 name: Release build
@@ -17,12 +18,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The update helper only starts on firmwares its kit knows: no release with an old one.
+      - run: bash tools/newest_kit.sh
       - run: bash build.sh
-      - run: sha256sum dist/PPSA77711.zip dist/PPSA77711/eboot.bin dist/PPSA77711/stremio-updater.bin | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: sha256sum dist/PPSA77711.zip dist/PPSA77711.ffpfsc dist/PPSA77711/eboot.bin dist/PPSA77711/stremio-updater.bin | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: PPSA77711
-          path: dist/PPSA77711.zip
+          path: |
+            dist/PPSA77711.zip
+            dist/PPSA77711.ffpfsc
           if-no-files-found: error
 
   # On its own, so that nothing the build downloads can sign. Signing needs a public repository.
@@ -39,4 +44,6 @@ jobs:
           name: PPSA77711
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: PPSA77711.zip
+          subject-path: |
+            PPSA77711.zip
+            PPSA77711.ffpfsc

@@ -40,6 +40,7 @@ enum SettingIndex
     kAddAddon,
     kUpdates,
     kReload,
+    kClearCache,
     kExit,
     kSettingCount
 };
@@ -489,10 +490,27 @@ void Session::refresh_settings()
         prefs_.extra_addons.empty() ? "An addon's manifest URL. Remove added addons from the Addons page."
                                     : std::to_string(prefs_.extra_addons.size()) + " added here.");
     set(kUpdates, Kind::value, "Check for updates", std::string("Version ") + kAppVersion,
-        "Look for a newer version on GitHub. If there is one you can install it from here; the app closes while it updates. Press Cross.");
+        "Look for a newer version on GitHub. If there is one you can install it from here; Stremio starts again by itself. Press Cross.");
     set(kReload, Kind::action, "Reload addons and catalogs", "", "Fetch every addon and catalog again.");
+    set(kClearCache, Kind::action, "Clear cache", cache_bytes_ < 0 ? "" : std::to_string((cache_bytes_ + (1 << 19)) >> 20) + " MB",
+        "Deletes the pictures Stremio has saved. They load again when they are needed. Your account, library and settings stay.");
+    settings.rows[kClearCache].verb = "Clear";
     set(kExit, Kind::action, "Exit Stremio", "", "Close the app and go back to the home screen.");
     changed_ |= kSettings;
+}
+
+void Session::look_at_cache(bool clear)
+{
+    bg<std::int64_t>([dir = data_dir_, keep = clear ? 0 : INT64_MAX]() { return prune_files(dir + "/art", keep) + prune_files(dir + "/torrents", keep); },
+                     [this, clear](std::int64_t &left) {
+                         if (clear)
+                         {
+                             tex_.forget_files();
+                             say("Cache cleared");
+                         }
+                         cache_bytes_ = left;
+                         refresh_settings();
+                     });
 }
 
 void Session::settings_activate(int row)
@@ -624,6 +642,9 @@ void Session::settings_activate(int row)
         break;
     case kReload:
         addons_reload();
+        break;
+    case kClearCache:
+        look_at_cache(true);
         break;
     case kExit:
         exit_ = true;

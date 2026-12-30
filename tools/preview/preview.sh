@@ -4,7 +4,7 @@
 #   tools/preview/preview.sh [OUT_DIR] [screen]
 #
 # Needs clang-18, ninja, Mesa's software OpenGL (libegl-dev libgl-dev
-# libgl1-mesa-dri) and python3 with Pillow for the sample artwork.
+# libgl1-mesa-dri), libminizip-dev and python3 with Pillow for the sample artwork.
 set -euo pipefail
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -33,6 +33,6 @@ for s in "${sources[@]}"; do
   objects+=("$o")
 done
 wait
-"$cxx" "${objects[@]}" -lEGL -lGL -lfribidi -lcurl -lcrypto -lwebp $(pkg-config --libs libavformat libavcodec libavutil libswresample libswscale) -lpthread -lm -o "$build/preview"
+"$cxx" "${objects[@]}" -lEGL -lGL -lfribidi -lcurl -lcrypto -lwebp -lminizip $(pkg-config --libs libavformat libavcodec libavutil libswresample libswscale) -lpthread -lm -o "$build/preview"
 EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
   "$build/preview" "$hui/assets" "$art" "$root/app/assets/icons_4k" "$out" "${2:-all}"

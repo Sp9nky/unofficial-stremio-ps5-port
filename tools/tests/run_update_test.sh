@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline test of the in-app update: src/update_pick.h and updater/install.h.
+# Offline test of the in-app update: src/update_pick.h, updater/install.h and updater/in_place.h.
 # Needs a C++ compiler and minizip (Ubuntu: libminizip-dev):
 #   bash tools/tests/run_update_test.sh
 # MINIZIP_FLAGS replaces pkg-config's flags.

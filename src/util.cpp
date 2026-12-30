@@ -2,7 +2,7 @@
 
 #include <initializer_list>
 
-#include <dirent.h>
+#include "dir_list.h"
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -598,28 +598,26 @@ bool write_file(const std::string& path, const std::string& data) {
 	return true;
 }
 
-void prune_files(const std::string& dir, int64_t max_bytes) {
+int64_t prune_files(const std::string& dir, int64_t max_bytes) {
 	struct Entry {
 		int64_t when, size;
 		std::string path;
 	};
 	std::vector<Entry> files;
 	int64_t total = 0;
-	DIR* d = opendir(dir.c_str());
-	if (!d) return;
-	while (const dirent* e = readdir(d)) {
+	for (const auto& [name, folder] : names_in(dir)) {
 		struct stat st;
-		const std::string path = dir + "/" + e->d_name;
-		if (lstat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
-		files.push_back({int64_t(st.st_mtime), int64_t(st.st_size), path});
+		if (folder || look(dir + "/" + name, &st) != 0 || !S_ISREG(st.st_mode)) continue;
+		files.push_back({int64_t(st.st_mtime), int64_t(st.st_size), dir + "/" + name});
 		total += st.st_size;
 	}
-	closedir(d);
+	if (total <= max_bytes) return total;
 	std::sort(files.begin(), files.end(), [](const Entry& a, const Entry& b) { return a.when < b.when; });
 	for (const Entry& f : files) {
 		if (total <= max_bytes) break;
 		if (unlink(f.path.c_str()) == 0) total -= f.size;
 	}
+	return total;
 }
 
 bool load_json(const std::string& path, json& out, std::string* err) {

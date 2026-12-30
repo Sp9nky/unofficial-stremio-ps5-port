@@ -24,6 +24,7 @@ BP=${BOILERPLATE_DIR:-$HOME/ps5-native-app-boilerplate}
 KIT=${KIT_DIR:-$HOME/ps5-homebrew-ui}
 # The ps5-opengl SDK (a pinned, checksum-verified release) is fetched by the toolkit's own script.
 GL=${GL_SDK:-$(bash "$KIT/tools/fetch-opengl-sdk.sh")}
+SDK_SRC=${SDK_SRC:-$HOME/ps5-payload-sdk-src}
 TOOL=$BP/build/host/ps5-native-tool
 HUI=$ROOT/third_party/hui
 NATIVE=$ROOT/native
@@ -81,7 +82,7 @@ read -r -a DEPS <<< "$("$SDK/bin/prospero-pkg-config" --static --libs libcurl li
 	"$B/app_crt.o" "$B/shims.o" "$B/console_curl.o" "$B/ps5_modules.o" "$B/heap.o" "$B/posix_fixes.o" "$B/kernel_mem.o" "$B/hui_runtime_shims.o" \
 	"${objs[@]}" \
 	--start-group \
-	"$GL/lib/libPS5OpenGL.a" "$HB/libdht.a" "$HB/libminiupnpc.a" "$HB/libfribidi.a" "${DEPS[@]}" \
+	"$GL/lib/libPS5OpenGL.a" "$HB/libdht.a" "$HB/libminiupnpc.a" "$HB/libfribidi.a" "$HB/libminizip.a" "${DEPS[@]}" \
 	"$SDK/target/lib/libc++.a" "$SDK/target/lib/libc++abi.a" "$SDK/target/lib/libunwind.a" "$SDK/target/lib/libc.a" \
 	/usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.builtins-x86_64.a \
 	--end-group \
@@ -96,7 +97,11 @@ python3 "$NATIVE/check_imports.py" "$B/pie.elf" "$SDK/target/lib" "$B/stubs" "$G
 echo ">> update helper"
 # A payload for the console's loader (port 9021): the app sends it there to replace itself (updater/main.cpp).
 # Not named .elf: packers re-sign every .elf in an app folder, and this one must stay a raw payload.
-"$CXX" -std=c++20 -O2 -w -fno-exceptions -fno-rtti -Wl,--build-id=none -I"$SDK/target/user/homebrew/include" -o "$B/stremio-updater.bin" "$ROOT/updater/main.cpp" \
+# A payload ends before its first line on a firmware that its start code (crt1.o) does not know, and an installed SDK is soon
+# older than the newest firmware. So that part is built from the SDK's newest source, a pinned commit.
+make -s -C "$SDK_SRC/crt" crt1.o
+"$CXX" -std=c++20 -O2 -w -fno-exceptions -fno-rtti -Wl,--build-id=none -I"$SDK/target/user/homebrew/include" -o "$B/stremio-updater.bin" \
+	-nostartfiles "$SDK_SRC/crt/crt1.o" "$ROOT/updater/main.cpp" \
 	-L"$HB" -lminizip -lz
 
 echo ">> packaging $TITLE"

@@ -25,6 +25,7 @@
 #include <string>
 
 extern "C" void ps5_load_modules(void); // the keyboard dialog's module (native/ps5_modules.c)
+extern "C" int sceSystemServiceLoadExec(const char *path, const char **arguments);
 
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
@@ -185,7 +186,14 @@ int main()
         env.clock = session.clock;
         env.typed = session.typed();
         shell.update(input, dt);
-        if (session.wants_exit())
+        if (session.wants_restart())
+        {
+            sys::log("[SX] starting again");
+            std::fflush(nullptr);
+            if (sceSystemServiceLoadExec("/app0/eboot.bin", nullptr) == 0)
+                sys::park(); // until the console ends this process
+        }
+        if (session.wants_exit() || session.wants_restart())
             sys::quit();
 
         // HDR: the console's scan-out follows what is playing (an HDR10 or HLG video on an HDR link); decided

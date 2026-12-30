@@ -1,9 +1,9 @@
-// The update helper: a payload that the app sends to the console's payload loader (loopback port 9021) when
-// you press "Update now". The loader runs it outside the app's sandbox and gives it the connection as its
-// standard input and output; the app and the helper talk over that connection.
+// The update helper: a payload that the app sends to the console's payload loader (loopback port 9021) for what it can not
+// do itself: freeing its storage, and updating where it can not write to its own folder (updater/in_place.h). The
+// loader runs it outside the app's sandbox and gives it the connection as its standard input and output; the app and
+// the helper talk over that connection. It only starts on a firmware that its start code knows (gl/build.sh).
 //
-// The app cannot replace itself: its sandbox cannot write to /data/homebrew. This program can. It receives
-// the new release's .zip, checks and unpacks it, waits until the app has closed, and puts the folder in place
+// For an update it receives the new release's .zip, checks and unpacks it, waits until the app has closed, and puts the folder in place
 // of the installed .ffpfsc image or folder (updater/install.h). The old version is kept in
 // /data/stremio-update/. It writes what it does to /data/stremio-update.log, and tells you the result in a
 // console notification.
@@ -19,6 +19,8 @@
 // "Free up storage" (updater/storage.h) is another request, with lines: SXF1, title id, process id, number of files; then
 // each settings file as a line "<name> <size>" and its bytes. Answer: saved (or: fail <why>). The app sends apply, the
 // helper answers applying, the app closes. SXC1, title id: removes the kept settings once the app has them back; answer: removed.
+//
+// SXR1, title id: the app has updated itself, the console's copies of its name and pictures follow. Answer: refreshed.
 
 #include "../src/sha256.h"
 #include "install.h"
@@ -37,7 +39,6 @@
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <string>
-#include <sys/file.h>
 #include <sys/mount.h>
 #include <sys/param.h>
 #include <sys/socket.h>
@@ -255,24 +256,6 @@ std::string gigabytes(std::uint64_t bytes)
     return t;
 }
 
-// One at a time: a second helper would empty the folder the first one is about to put in place. Held until this one ends.
-bool only_one()
-{
-    const int fd = open(kLogPath, O_CREAT | O_RDWR, 0666);
-    for (int i = 0; fd >= 0 && flock(fd, LOCK_EX | LOCK_NB) != 0; ++i)
-    {
-        if (errno != EWOULDBLOCK)
-            break; // no locks here: go on without
-        if (i == 25) // one that was cancelled needs a moment to end
-        {
-            fail("Stremio is still busy with the last update. Close it: it opens again by itself.");
-            return false;
-        }
-        usleep(200 * 1000);
-    }
-    return true;
-}
-
 // The settings the app sends: "<name> <size>", then the file. False when they did not arrive whole or are too big.
 bool read_files(long count, sxu::Files *files)
 {
@@ -310,11 +293,6 @@ bool open_again(const std::string &title)
         say("not opened: the system's functions are missing");
         return false;
     }
-    if (const int running = running_app(); running > 0)
-    {
-        say("not opened: app 0x%x is running", running);
-        return app_open(title);
-    }
     LaunchContext context;
     (void)start_users(nullptr);
     if (const int rc = user(&context.user); rc != 0)
@@ -322,12 +300,25 @@ bool open_again(const std::string &title)
         say("not opened: no user (0x%x)", rc);
         return false;
     }
-    const int rc = launch(title.c_str(), nullptr, &context);
-    bool open = false;
-    for (int i = 0; rc >= 0 && i < 30 && !(open = app_open(title)); ++i)
-        usleep(500 * 1000);
-    say("opened again: 0x%x, %s", rc, open ? "it runs" : "it does not run");
-    return open;
+    // Refused while ShadowMountPlus is still taking note of the change, as when an image has become a folder: tried again.
+    for (int attempt = 0; attempt < 6; ++attempt)
+    {
+        if (attempt > 0)
+            usleep(3000 * 1000);
+        if (const int running = running_app(); running > 0)
+        {
+            say("not opened: app 0x%x is running", running);
+            return app_open(title);
+        }
+        const int rc = launch(title.c_str(), nullptr, &context);
+        bool open = false;
+        for (int i = 0; rc >= 0 && i < 30 && !(open = app_open(title)); ++i)
+            usleep(500 * 1000);
+        say("opened again: 0x%x, %s", rc, open ? "it runs" : "it does not run");
+        if (rc >= 0)
+            return open;
+    }
+    return false;
 }
 
 // The app says itself what was done when it is open again. Otherwise a message on the console does.
@@ -369,6 +360,17 @@ void refresh_registered(const std::string &title)
                 say("not refreshed: %s%s", to.c_str(), name);
             }
         }
+}
+
+int refresh()
+{
+    std::string title;
+    if (!read_line(title) || !valid_title(title))
+        return cut_off();
+    refresh_registered(title);
+    say("the home screen's copies are up to date");
+    reply("refreshed");
+    return 0;
 }
 
 int free_storage()
@@ -455,11 +457,20 @@ int main()
     reply("hello"); // the app asks only after this, so a loader that reads too much can not swallow the question
     std::string magic, title, pid_text, size_text, sha, version;
     if (!read_line(magic))
-        return cut_off();
+    {
+        say("nothing was asked"); // the app only looked whether the helper starts
+        return 0;
+    }
     if (magic == "SXC1")
         return remove_kept_settings();
-    if (!only_one())
+    if (magic == "SXR1")
+        return refresh();
+    int lock = -1; // held until this program ends
+    if (!sxu::take_lock(kLogPath, &lock))
+    {
+        fail(sxu::kBusy);
         return 1;
+    }
     if (magic == "SXF1")
         return free_storage();
     if (magic != "SXU2" || !read_line(title) || !read_line(pid_text) || !read_line(size_text) || !read_line(sha) ||

@@ -118,7 +118,7 @@ void Settings::draw_help(hui::gfx::DrawList &list, const SettingRow &row) const
     text(list, env_.fonts.semibold, env_.fonts.semibold.font->fit(value, 28.0f, w), x, baseline + 6.0f, 28.0f,
          theme::accent_soft);
     hui::ui::paragraph(list, env_.fonts.regular, row.help, x, baseline + 64.0f, 24.0f, w, 36.0f, theme::ink_2, 9);
-    const char *verb = row.kind == SettingRow::Kind::toggle ? "Switch" : row.kind == SettingRow::Kind::action ? "Open" : "Change";
+    const char *verb = !row.verb.empty() ? row.verb.c_str() : row.kind == SettingRow::Kind::toggle ? "Switch" : row.kind == SettingRow::Kind::action ? "Open" : "Change";
     draw_chip(list, env_, hui::ui::Button::cross, verb, x, kHelp.y + kHelp.h - 62.0f, true);
     list.pop_opacity();
     list.pop_opacity();

@@ -51,7 +51,8 @@ bool file_exists(const std::string& path);
 bool make_dirs(const std::string& path);
 bool read_file(const std::string& path, std::string& out);
 bool write_file(const std::string& path, const std::string& data);  // atomic
-void prune_files(const std::string& dir, int64_t max_bytes);  // deletes the oldest files until the rest fit
+// Deletes the oldest files in a folder until the rest fit, and returns how much that is (with INT64_MAX: how much there is).
+int64_t prune_files(const std::string& dir, int64_t max_bytes);
 bool load_json(const std::string& path, json& out, std::string* err = nullptr);
 bool save_json(const std::string& path, const json& j);
 std::string path_dir(const std::string& path);
