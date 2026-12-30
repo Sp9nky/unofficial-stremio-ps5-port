@@ -40,6 +40,10 @@ inline json stream_to_json(const ::Stream &s)
     }
     j["file_must_include"] = s.file_must_include;
     j["filename"] = s.filename;
+    if (!s.video_hash.empty())
+        j["video_hash"] = s.video_hash;
+    if (s.video_size > 0)
+        j["video_size"] = s.video_size;
     j["binge_group"] = s.binge_group;
     j["not_web_ready"] = s.not_web_ready;
     j["request_headers"] = s.request_headers;
@@ -94,6 +98,9 @@ inline ::Stream stream_from_json(const json &j)
     strings("file_must_include", s.file_must_include);
     strings("request_headers", s.request_headers);
     s.filename = jstr(j, "filename");
+    s.video_hash = jstr(j, "video_hash");
+    if (j.contains("video_size") && j["video_size"].is_number())
+        s.video_size = static_cast<long long>(jnum(j, "video_size", 0));
     s.binge_group = jstr(j, "binge_group");
     s.not_web_ready = jbool(j, "not_web_ready", false);
     return s;
