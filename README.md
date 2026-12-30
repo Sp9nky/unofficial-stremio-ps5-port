@@ -208,7 +208,7 @@ src/usenet/   the Usenet engine: NZB, NNTP, yEnc, RAR volumes, and the player's 
 native/       native PS5 build: link script, runtime fixes, stubs
 updater/      installing an update: the app itself does it (in_place.h), or a helper outside it
               where the app can't; the helper also frees up storage
-third_party/  hui (ps5-homebrew-ui, vendored), nlohmann/json, stb_image
+third_party/  hui (ps5-homebrew-ui, vendored), dht, nlohmann/json, stb_image
 app/          what the console reads: icons, fonts, certificates, the home-screen
               icon and pictures (sce_sys), licenses/ (license texts shipped inside the app)
 tools/        tests/ (each run_*_test.sh is one test), preview/ (renders the screens on a PC),

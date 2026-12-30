@@ -62,6 +62,7 @@ for o in "${objs[@]}"; do [ -f "$o" ] || { echo "compile failed ($o)"; exit 1; }
 for f in shims console_curl ps5_modules heap posix_fixes kernel_mem hui_runtime_shims; do
 	"$CC" -O2 -w -I"$SDK/target/user/homebrew/include" -c "$NATIVE/$f.c" -o "$B/$f.o"
 done
+"$CC" -O2 -w -c "$ROOT/src/torrent/dht.c" -o "$B/dht.o"
 "$CC" -shared -nostdlib -fPIC -Wl,-soname,libSceVideodec2.sprx "$NATIVE/stubs/videodec2.c" -o "$B/stubs/libSceVideodec2.so"
 "$CC" -shared -nostdlib -fPIC -Wl,-soname,libSceIme.sprx "$NATIVE/stubs/ime.c" -o "$B/stubs/libSceIme.so"
 
@@ -79,10 +80,10 @@ read -r -a DEPS <<< "$("$SDK/bin/prospero-pkg-config" --static --libs libcurl li
 	--allow-multiple-definition \
 	--defsym=__cxa_thread_atexit_impl=0 --defsym=__syscall=0 \
 	-u ps5_agc_gate2_run \
-	"$B/app_crt.o" "$B/shims.o" "$B/console_curl.o" "$B/ps5_modules.o" "$B/heap.o" "$B/posix_fixes.o" "$B/kernel_mem.o" "$B/hui_runtime_shims.o" \
+	"$B/app_crt.o" "$B/shims.o" "$B/console_curl.o" "$B/ps5_modules.o" "$B/heap.o" "$B/posix_fixes.o" "$B/kernel_mem.o" "$B/hui_runtime_shims.o" "$B/dht.o" \
 	"${objs[@]}" \
 	--start-group \
-	"$GL/lib/libPS5OpenGL.a" "$HB/libdht.a" "$HB/libminiupnpc.a" "$HB/libfribidi.a" "$HB/libminizip.a" "${DEPS[@]}" \
+	"$GL/lib/libPS5OpenGL.a" "$HB/libminiupnpc.a" "$HB/libfribidi.a" "$HB/libminizip.a" "${DEPS[@]}" \
 	"$SDK/target/lib/libc++.a" "$SDK/target/lib/libc++abi.a" "$SDK/target/lib/libunwind.a" "$SDK/target/lib/libc.a" \
 	/usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.builtins-x86_64.a \
 	--end-group \

@@ -59,13 +59,19 @@ const int kMinPeers = 40;            // core's peerSearch min: below this the en
 const int kMinPeersForStable = 5;    // btMinPeersForStable
 // Most addresses from trackers and the DHT never answer (gone, or behind a
 // router): try many at once and give up on each soon, so the few that work
-// are found in seconds rather than minutes (on the PS5: 5 of 1000 answered,
-// 30 attempts of 7 s each took minutes to get through the list).
-const int kMaxConnecting = 80;       // connection attempts at once
-const double kConnectTimeout = 4;
+// are found in seconds rather than minutes (on the PS5, 80 at a time for 4 s
+// each: 17 people after 10 s, 80 after 50 s). More than these find no more.
+const int kMaxConnecting = 150;      // connection attempts at once
+const int kMaxConnectingLater = 50;  // ... and once kMinPeers are connected
+const double kConnectTimeout = 2.5;
 const double kHandshakeTimeout = 15;  // btHandshakeTimeout
 const double kRequestTimeout = 15;   // btRequestTimeout: a block not here by then is asked from someone else
-const double kHeadWait = 0.7;        // a block the player needs next: ask one more fast peer after this long
+const double kHeadSeconds = 1.5;     // late blocks are looked for as far ahead as this long takes to download
+// A block the player needs next: ask one more fast peer after this long. Fast ones take 0.6 s, 1.4 at most (99 of 100):
+// asked for again any sooner it only comes twice.
+const double kHeadWait = 1.2;
+const double kHeadWaitEarly = 0.8;   // ... or after this while little comes in: twice costs nothing then
+const double kLittle = 2e6;          // bytes per second
 const double kHeadWaitSlow = 2;      // ... or a slower one after this
 const double kJumpEvery = 2;         // how often one peer's queue is cleared for such blocks
 const int kHeadCopies = 4;           // ... up to this many at once while the player waits for it
@@ -77,7 +83,6 @@ const int64_t kMaxReadahead = 3ll << 30;
 const int64_t kMaxActiveBytes = 128ll << 20;  // pieces being assembled in memory
 const double kGrowRetry = 5;         // the console had no more memory: ask again after this long
 const double kPauseAfter = 45;       // no reader for this long: stop downloading
-const int kTrackerThreads = 2;
 const int kExtMetadata = 1, kExtPex = 2;  // our extension message ids (BEP 10)
 
 const char* kDefaultTrackers[] = {
@@ -87,9 +92,7 @@ const char* kDefaultTrackers[] = {
     "udp://exodus.desync.com:6969/announce",
     "udp://open.demonii.com:1337/announce",
     "udp://explodie.org:6969/announce",
-    "udp://tracker.openbittorrent.com:6969/announce",
     "udp://tracker.dler.org:6969/announce",
-    "udp://p4p.arenabg.com:1337/announce",
     "http://tracker.opentrackr.org:1337/announce",
 };
 
@@ -218,6 +221,7 @@ struct Peer {
 	bool peer_choking = true, am_interested = false;
 	int ut_metadata = 0, ut_pex = 0;
 	int64_t metadata_size = 0;
+	double meta_at = -1e9;  // when it was asked for the metadata
 	int reqq = 250;
 	std::vector<uint8_t> has;
 	int has_count = 0;
@@ -230,8 +234,11 @@ struct Peer {
 	};
 	std::vector<Req> reqs;
 	int max_reqs = 16;
+	double rtt = 0.15;       // how long an answer takes: as long as connecting did
+	double asked_since = 0;  // since when it has had something to do
 	int64_t bytes_window = 0;
 	double rate = 0;
+	double steady = 0;  // the same, falling slowly: one bad second is no reason to take its work away
 	double jumped_at = -1e9;  // when its queue was last cleared for the piece playback waits for
 	bool dead = false;
 };
@@ -266,12 +273,13 @@ struct Torrent {
 	std::atomic<bool> stopped{false};
 	double started = 0;
 
-	std::mutex trk_m;  // trackers and tracker_peers (tracker threads)
+	std::mutex trk_m;  // these three (tracker thread)
 	std::vector<std::string> trackers;
 	std::vector<sockaddr_in> tracker_peers;
+	int tracker_interval = 0;  // the shortest they asked for
 	std::atomic<bool> want_peers{true};
 	std::atomic<bool> idle{false};
-	std::vector<SmallThread> tracker_threads;
+	SmallThread tracker_thread;
 
 	// Metadata
 	bool has_meta = false;
@@ -279,6 +287,7 @@ struct Torrent {
 	int64_t meta_size = 0;
 	std::vector<uint8_t> meta_got;
 	std::vector<double> meta_asked;
+	std::vector<uint8_t> meta_copies;  // how many were asked for each part since
 	int64_t plen = 0, total = 0;
 	int npieces = 0;
 	std::string hashes;
@@ -320,7 +329,9 @@ struct Torrent {
 	int64_t bytes_window = 0;
 	double rate = 0, rate_at = 0;
 	double fair_rate = 0;  // the average of the peers that send
+	double queue_seconds = 2;  // the most work to ask of a peer at a time
 	double next_dht = 0, next_log = 0;
+	bool dht_found = false;  // the DHT knows someone
 
 	int64_t piece_size(int p) const { return std::min<int64_t>(plen, total - int64_t(p) * plen); }
 	int blocks(int p) const { return int((piece_size(p) + kBlock - 1) / kBlock); }
@@ -344,20 +355,19 @@ struct Impl {
 	// DHT
 	int dht_fd = -1;
 	bool dht_ok = false;
-	double dht_next = 0, dht_saved = 0;
+	double dht_next = 0, dht_saved = 0, dht_began = 0, dht_look = 0, dht_fill = 0;
 	uint8_t dht_id[20] = {};
 	std::mutex boot_m;
 	std::vector<sockaddr_in> boot;
-	std::atomic<bool> boot_started{false};
 
 	// Incoming connections: peers behind a router can only reach us here,
-	// once the router forwards the port (UPnP, in a tracker thread).
+	// once the router forwards the port (UPnP).
 	int listen_fd = -1;
 	int listen_port = 0;
 	std::mutex upnp_m;
 	std::string upnp_control, upnp_service;  // to remove the mapping at exit
 	std::atomic<int> mapped_port{0};
-	std::atomic<bool> map_started{false};
+	SmallThread setup;  // looks for the DHT's first nodes and for the router, once
 };
 
 Impl& impl() {
@@ -365,7 +375,7 @@ Impl& impl() {
 	return *i;
 }
 
-void tracker_worker(std::shared_ptr<Torrent> t, int worker);
+void tracker_loop(std::shared_ptr<Torrent> t);
 void net_loop();
 
 std::shared_ptr<Torrent> find_locked(const std::string& hex) {
@@ -396,6 +406,7 @@ void send_request(Peer* p, uint32_t piece, uint32_t begin, uint32_t len, double 
 	put32(m, begin);
 	put32(m, len);
 	send_msg(p, 6, m);
+	if (p->reqs.empty()) p->asked_since = now;
 	p->reqs.push_back({piece, begin, len, now});
 }
 
@@ -539,7 +550,28 @@ Piece& active_piece(Torrent* t, int piece) {
 
 bool is_fast(Torrent* t, Peer* p) { return p->rate > 0 && p->rate >= t->fair_rate; }
 
-// A peer's queue holds about two seconds of work. When playback waits for a piece whose blocks are overdue, a fast peer
+// Seconds until a block asked of this peer now would be here, behind what it was asked before.
+double delivery_time(Peer* p) { return double(p->reqs.size() + 1) * kBlock / std::max(p->steady, 32.0 * 1024); }
+
+// Where the first reader is.
+int64_t front_of(Torrent* t) {
+	int64_t at = t->files[size_t(t->file)].offset;
+	if (!t->readers.empty()) at = std::min_element(t->readers.begin(), t->readers.end(), [](auto& a, auto& b) { return a.second < b.second; })->second;
+	return at;
+}
+
+// The first block of a piece that is of use: a jump lands in the middle of one, and a piece can be 16 MB. What comes before
+// is left out; such a piece is never complete, and goes when the reader leaves it. One that failed its check is needed whole.
+int first_block(Torrent* t, int piece) {
+	const int64_t into = front_of(t) - int64_t(piece) * t->plen;
+	return into > 0 && !t->suspects.count(piece) ? int(into / kBlock) : 0;
+}
+
+bool fast_peer_has(Torrent* t, int piece) {
+	return std::any_of(t->peers.begin(), t->peers.end(), [&](auto& p) { return !p->dead && !p->peer_choking && is_fast(t, p.get()) && peer_has(p.get(), piece); });
+}
+
+// A peer's queue holds up to two seconds of work. When playback waits for a piece whose blocks are overdue, a fast peer
 // drops what is only wanted later, so that it can send those at once.
 void clear_queue_for_head(Torrent* t, Peer* p, double now) {
 	const int piece = t->waiting;
@@ -548,7 +580,7 @@ void clear_queue_for_head(Torrent* t, Peer* p, double now) {
 	if (it == t->active.end()) return;
 	const Piece& pc = it->second;
 	bool overdue = false;
-	for (size_t b = 0; b < pc.got.size() && !overdue; b++)
+	for (size_t b = size_t(first_block(t, piece)); b < pc.got.size() && !overdue; b++)
 		overdue = !pc.got[b] && pc.asked[b] < kHeadCopies && now - pc.asked_at[b] >= kHeadWait;
 	if (!overdue) return;
 	p->jumped_at = now;
@@ -564,17 +596,22 @@ void clear_queue_for_head(Torrent* t, Peer* p, double now) {
 }
 
 // The next pieces the player needs, before anything else: one slow peer must not hold up playback while the others
-// download what is only wanted later.
+// download what is only wanted later. A slow one gets none of them itself, unless its answer would be here within a second.
 void pick_head(Torrent* t, Peer* p, double now, int& room) {
-	const double wait = is_fast(t, p) ? kHeadWait : kHeadWaitSlow;
-	for (size_t wi = 0; wi < t->wanted.size() && wi < 3 && room > 0; wi++) {
+	const bool slow = t->rate > 0 && !is_fast(t, p);  // in the first second nobody is known to be
+	const double wait = slow ? kHeadWaitSlow : t->rate < kLittle ? kHeadWaitEarly : kHeadWait;
+	const int64_t until = front_of(t) + int64_t(t->rate * kHeadSeconds);
+	for (size_t wi = 0; wi < t->wanted.size() && room > 0; wi++) {
 		const int piece = t->wanted[wi];
+		if (wi >= 3 && int64_t(piece) * t->plen > until) break;
 		if (t->have[size_t(piece)] || !peer_has(p, piece)) continue;
+		if (wi >= 3 && !t->active.count(piece)) continue;
 		Piece& pc = active_piece(t, piece);
 		const int copies = piece == t->waiting ? kHeadCopies : 2;
-		for (int b = 0; b < t->blocks(piece) && room > 0; b++) {
+		for (int b = first_block(t, piece); b < t->blocks(piece) && room > 0; b++) {
 			const size_t i = size_t(b);
 			if (pc.got[i] || (pc.asked[i] > 0 && (pc.asked[i] >= copies || now - pc.asked_at[i] < wait))) continue;
+			if (slow && (pc.asked[i] == 0 || delivery_time(p) > 1)) continue;
 			const uint32_t begin = uint32_t(b) * kBlock;
 			bool mine = false;
 			for (auto& r : p->reqs)
@@ -591,25 +628,35 @@ void pick_head(Torrent* t, Peer* p, double now, int& room) {
 void pick(Torrent* t, Peer* p, double now) {
 	if (!t->has_meta || p->peer_choking || p->state != Peer::Active || p->dead) return;
 	if (t->wanted_dirty) refresh_wanted(t);
+	if (t->wanted.empty()) return;  // nothing left, or no file chosen yet
 	clear_queue_for_head(t, p, now);
 	int room = std::min(p->max_reqs, p->reqq) - int(p->reqs.size());
 	if (room <= 0) return;
 	pick_head(t, p, now, room);
 	size_t max_active = size_t(std::max<int64_t>(4, kMaxActiveBytes / t->plen));
-	for (size_t wi = 0; wi < t->wanted.size() && room > 0; wi++) {
-		int piece = t->wanted[wi];
-		if (t->have[size_t(piece)] || !peer_has(p, piece)) continue;
-		if (!t->active.count(piece) && t->active.size() >= max_active && wi >= 2) continue;
-		Piece& pc = active_piece(t, piece);
-		int nb = t->blocks(piece);
-		for (int b = 0; b < nb && room > 0; b++) {
-			if (pc.got[size_t(b)] || pc.asked[size_t(b)]) continue;
-			uint32_t begin = uint32_t(b) * kBlock;
-			uint32_t len = uint32_t(std::min<int64_t>(kBlock, t->piece_size(piece) - begin));
-			send_request(p, uint32_t(piece), begin, len, now);
-			pc.asked[size_t(b)]++;
-			pc.asked_at[size_t(b)] = now;
-			room--;
+	// A slow peer starts as far ahead as the others get until its blocks are here, so that nobody waits for them. What is
+	// nearer is for it only when no fast peer has it, or when there is nothing else left to ask.
+	const int64_t front = front_of(t);
+	const int64_t from = front + (is_fast(t, p) ? 0 : int64_t(std::min(delivery_time(p), 10.0) * t->rate));
+	for (int pass = from > front ? 0 : 1; pass < 2; pass++) {
+		for (size_t wi = 0; wi < t->wanted.size() && room > 0; wi++) {
+			int piece = t->wanted[wi];
+			if (t->have[size_t(piece)] || !peer_has(p, piece)) continue;
+			if (!t->active.count(piece) && t->active.size() >= max_active && wi >= 2) continue;
+			const int64_t before = from - int64_t(piece) * t->plen;
+			const int64_t skip = pass == 0 && before > 0 && fast_peer_has(t, piece) ? before : 0;
+			if (skip >= t->plen) continue;
+			Piece& pc = active_piece(t, piece);
+			int nb = t->blocks(piece);
+			for (int b = std::max(first_block(t, piece), int(skip / kBlock)); b < nb && room > 0; b++) {
+				if (pc.got[size_t(b)] || pc.asked[size_t(b)]) continue;
+				uint32_t begin = uint32_t(b) * kBlock;
+				uint32_t len = uint32_t(std::min<int64_t>(kBlock, t->piece_size(piece) - begin));
+				send_request(p, uint32_t(piece), begin, len, now);
+				pc.asked[size_t(b)]++;
+				pc.asked_at[size_t(b)] = now;
+				room--;
+			}
 		}
 	}
 	// The next pieces the reader needs: when every block is already asked
@@ -621,7 +668,7 @@ void pick(Torrent* t, Peer* p, double now) {
 		if (it == t->active.end()) continue;
 		Piece& pc = it->second;
 		int nb = t->blocks(piece);
-		for (int b = 0; b < nb && room > 0; b++) {
+		for (int b = first_block(t, piece); b < nb && room > 0; b++) {
 			if (pc.got[size_t(b)] || pc.asked[size_t(b)] != 1) continue;
 			uint32_t begin = uint32_t(b) * kBlock;
 			bool mine = false;
@@ -804,15 +851,19 @@ void request_metadata(Torrent* t, Peer* p, double now) {
 		size_t n = size_t((t->meta_size + kBlock - 1) / kBlock);
 		t->meta_got.assign(n, 0);
 		t->meta_asked.assign(n, 0);
+		t->meta_copies.assign(n, 0);
 	}
-	if (p->metadata_size != t->meta_size) return;
+	if (p->metadata_size != t->meta_size || now - p->meta_at < 6) return;
 	for (size_t i = 0; i < t->meta_got.size(); i++) {
-		if (t->meta_got[i] || now - t->meta_asked[i] < 8) continue;
+		// From three at once, and from others when none of those has sent it after two seconds.
+		if (now - t->meta_asked[i] >= 2) t->meta_copies[i] = 0;
+		if (t->meta_got[i] || t->meta_copies[i] >= 3) continue;
 		BValue d = BValue::dict();
 		d.d["msg_type"] = BValue(int64_t(0));
 		d.d["piece"] = BValue(int64_t(i));
 		send_ext(p, p->ut_metadata, bencode(d));
-		t->meta_asked[i] = now;
+		t->meta_copies[i]++;
+		t->meta_asked[i] = p->meta_at = now;
 	}
 }
 
@@ -863,12 +914,13 @@ void ban_peer(Torrent* t, uint64_t key, const char* why) {
 		if (key_ip(p->key) == key_ip(key)) drop_peer(t, p.get(), "banned");
 }
 
-void add_candidates(Torrent* t, const std::vector<sockaddr_in>& addrs) {
+void add_candidates(Torrent* t, const std::vector<sockaddr_in>& addrs, bool first = false) {
 	for (auto& a : addrs) {
 		uint64_t k = addr_key(a);
 		if (t->known.count(k) || t->banned.count(key_ip(k))) continue;
 		t->known[k] = Known();
-		t->candidates.push_back(a);
+		if (first) t->candidates.push_front(a);
+		else t->candidates.push_back(a);
 	}
 }
 
@@ -906,7 +958,10 @@ void on_block(Torrent* t, Peer* p, uint32_t piece, uint32_t begin, const char* d
 				break;
 			}
 	}
-	if (pc.got_count < int(pc.got.size())) return;
+	if (pc.got_count < int(pc.got.size())) {
+		if (int(piece) == t->waiting) impl().cv.notify_all();
+		return;
+	}
 
 	unsigned char digest[20];
 	SHA1(reinterpret_cast<const unsigned char*>(pc.data.data()), pc.data.size(), digest);
@@ -963,7 +1018,7 @@ void on_pex(Torrent* t, const char* data, size_t n) {
 	if (!bdecode(data, n, d) || !d.is_dict()) return;
 	std::vector<sockaddr_in> v;
 	parse_compact(d.get_str("added"), v);
-	add_candidates(t, v);
+	add_candidates(t, v, true);  // somebody is connected to these: they are there
 }
 
 void on_message(Torrent* t, Peer* p, uint8_t id, const char* pl, size_t n, double now) {
@@ -1036,7 +1091,12 @@ void process_input(Torrent* t, Peer* p, double now) {
 		p->choked_since = now;
 		if (p->incoming) send_handshake(t, p);
 		if (p->ext) send_ext_handshake(p);
-		if (t->has_meta) apply_bitfields(t, p);
+		if (t->has_meta) {
+			apply_bitfields(t, p);
+		} else {  // whatever it has is news: our place in its queue counts from here on
+			p->am_interested = true;
+			send_msg(p, 2);
+		}
 	}
 	while (!p->dead) {
 		size_t avail = p->in.size() - p->in_off;
@@ -1175,6 +1235,7 @@ void on_writable(Torrent* t, Peer* p, double now) {
 			drop_peer(t, p, "connect failed");
 			return;
 		}
+		p->rtt = now - p->since;
 		p->state = Peer::Handshaking;
 		p->since = now;
 		send_handshake(t, p);
@@ -1316,7 +1377,8 @@ void upkeep(Torrent* t, double now) {
 				if (t->candidates.size() >= 200) break;
 			}
 		}
-		while (active + connecting < kMaxPeers && connecting < kMaxConnecting && !t->candidates.empty()) {
+		const int tries = active < kMinPeers ? kMaxConnecting : kMaxConnectingLater;
+		while (active + connecting < kMaxPeers && connecting < tries && !t->candidates.empty()) {
 			sockaddr_in a = t->candidates.front();
 			t->candidates.pop_front();
 			Known& k = t->known[addr_key(a)];
@@ -1334,18 +1396,35 @@ void upkeep(Torrent* t, double now) {
 		t->bytes_window = 0;
 		t->rate_at = now;
 		int sending = 0;
-		double sum = 0;
+		double sum = 0, squares = 0;
 		for (auto& up : t->peers) {
 			Peer* p = up.get();
 			p->rate = p->bytes_window / dt;
 			sum += p->rate;
+			squares += p->rate * p->rate;
 			sending += p->rate > 0;
 			p->bytes_window = 0;
-			// Enough requests in flight for about two seconds of its speed.
-			int want = int(p->rate * 2 / kBlock) + 4;
+			// Nothing to judge it by yet: it has only just been given something to do.
+			if (p->rate == 0 && (p->reqs.empty() || now - p->asked_since < 1.5)) continue;
+			p->steady = std::max(p->rate, (p->steady + p->rate) / 2);
+			// Work for six times as long as an answer takes: with less, someone at the other end of the world would not get up
+			// to speed. With more, what comes next would wait behind it: it can't be called off once it is on its way.
+			const double seconds = std::min(t->queue_seconds, std::clamp(6 * p->rtt, 0.4, 2.0));
+			int want = int(p->steady * seconds / kBlock) + 4;
 			p->max_reqs = std::max(4, std::min({want, 250, p->reqq}));
+			// It slowed down: what it can't send soon goes back to the others, who would wait for it otherwise.
+			if (p->reqs.size() > 2 * size_t(p->max_reqs))
+				while (p->reqs.size() > size_t(p->max_reqs)) {
+					const Peer::Req q = p->reqs.back();
+					p->reqs.pop_back();
+					send_cancel(p, q.piece, q.begin, q.len);
+					release_request(t, q);
+				}
 		}
 		t->fair_rate = sending > 0 ? sum / sending : 0;
+		// The more share the work (sum * sum / squares of them, each counted by what it brings), the less each gets at a time,
+		// so that nobody holds much that the others then wait for.
+		t->queue_seconds = squares > 0 ? std::clamp(4 * squares / (sum * sum), 0.4, 2.0) : 2;
 		if (now >= t->next_log) {
 			t->next_log = now + 10;
 			int have = 0;
@@ -1360,13 +1439,18 @@ void upkeep(Torrent* t, double now) {
 // DHT
 
 #ifdef HAVE_DHT
+const double kDhtSave = 600;  // how often its nodes are saved
+
 void dht_event(void* closure, int event, const unsigned char* info_hash, const void* data, size_t len) {
 	(void)closure;
 	if (event != DHT_EVENT_VALUES) return;
 	std::vector<sockaddr_in> v;
 	parse_compact(std::string(static_cast<const char*>(data), len), v);
 	for (auto& t : impl().torrents)
-		if (!t->stopped && memcmp(t->ih, info_hash, 20) == 0) add_candidates(t.get(), v);
+		if (!t->stopped && memcmp(t->ih, info_hash, 20) == 0) {
+			add_candidates(t.get(), v);
+			t->dht_found = t->dht_found || !v.empty();
+		}
 }
 
 void dht_start() {
@@ -1409,15 +1493,21 @@ void dht_start() {
 	if (saved.size() > 20) parse_compact(saved.substr(20), nodes);
 	for (auto& a : nodes) dht_ping_node(reinterpret_cast<sockaddr*>(&a), sizeof(a));
 	dlog("dht: started, %zu saved nodes", nodes.size());
-	I.dht_saved = now_seconds();
+	I.dht_began = now_seconds();
+	I.dht_saved = I.dht_began - kDhtSave + 30;  // soon the first time: many close the app from the console's own menu
 }
 
 void dht_save() {
 	Impl& I = impl();
+	I.dht_saved = now_seconds();
 	if (!I.dht_ok) return;
 	sockaddr_in sins[300];
 	int num = 300, num6 = 0;
 	dht_get_nodes(sins, &num, nullptr, &num6);
+	if (num < 8) {  // a bad moment: the list of last time is better
+		I.dht_saved += 30 - kDhtSave;  // in half a minute, then
+		return;
+	}
 	std::string out(reinterpret_cast<const char*>(I.dht_id), 20);
 	for (int i = 0; i < num; i++) {
 		out.append(reinterpret_cast<const char*>(&sins[i].sin_addr.s_addr), 4);
@@ -1452,25 +1542,27 @@ void dht_poll(bool readable, double now) {
 		dht_periodic(nullptr, 0, nullptr, 0, &tosleep, dht_event, nullptr);
 		I.dht_next = now + double(tosleep);
 	}
+	if (now - I.dht_saved > kDhtSave) dht_save();
+	if (now < I.dht_look) return;
+	I.dht_look = now + 0.25;
+	int good = 0, dubious = 0, cached = 0, incoming = 0;
+	dht_nodes(AF_INET, &good, &dubious, &cached, &incoming);
+	if (good + dubious == 0) return;  // still bootstrapping
+	// Looking for our own number fills the list of nodes when none was saved.
+	if (good < 30 && now >= I.dht_fill && now - I.dht_began < 15) {
+		dht_search(I.dht_id, 0, AF_INET, dht_event, nullptr);
+		I.dht_fill = now + 1;
+	}
 	for (auto& t : I.torrents) {
 		if (t->stopped || t->idle || now < t->next_dht) continue;
-		int good = 0, dubious = 0, cached = 0, incoming = 0;
-		dht_nodes(AF_INET, &good, &dubious, &cached, &incoming);
-		if (good + dubious < 4) {
-			t->next_dht = now + 3;  // still bootstrapping
-			continue;
-		}
 		// With the port open on the router, also tell the DHT we have it,
 		// so peers that can't be reached come to us.
 		if (dht_search(t->ih, I.mapped_port.load(), AF_INET, dht_event, nullptr) >= 0) {
-			t->next_dht = now + (t->want_peers ? 45 : 300);
+			// Again soon while it finds nobody: the first search started with a few nodes only.
+			t->next_dht = now + (!t->dht_found && now - t->started < 30 ? 4 : t->want_peers ? 45 : 300);
 		} else {
 			t->next_dht = now + 10;
 		}
-	}
-	if (now - I.dht_saved > 600) {
-		I.dht_saved = now;
-		dht_save();
 	}
 }
 #endif
@@ -1570,8 +1662,8 @@ void net_loop() {
 		}
 		for (auto it = I.torrents.begin(); it != I.torrents.end();) {
 			if ((*it)->stopped) {
-				for (auto& th : (*it)->tracker_threads)
-					if (th.joinable()) th.join();
+				// It ends by itself, soon. Waiting for it here would hold up everyone: it may be looking up a name.
+				if ((*it)->tracker_thread.joinable()) (*it)->tracker_thread.detach();
 				dlog("torrent %s: stopped", (*it)->hex.c_str());
 				it = I.torrents.erase(it);
 			} else {
@@ -1585,8 +1677,7 @@ void net_loop() {
 		t->stopped = true;
 		for (auto& p : t->peers)
 			if (p->fd >= 0) close(p->fd), p->fd = -1;
-		for (auto& th : t->tracker_threads)
-			if (th.joinable()) th.join();
+		if (t->tracker_thread.joinable()) t->tracker_thread.join();
 	}
 	I.torrents.clear();
 #ifdef HAVE_DHT
@@ -1601,7 +1692,7 @@ void net_loop() {
 }
 
 // ---------------------------------------------------------------------------
-// Trackers (their own threads: HTTP and DNS block)
+// Trackers (a thread of their own: HTTP and DNS block)
 
 bool wait_stoppable(Torrent* t, double seconds) {
 	double until = now_seconds() + seconds;
@@ -1614,17 +1705,25 @@ bool wait_stoppable(Torrent* t, double seconds) {
 
 int64_t bytes_left(Torrent* t) { return t->has_meta ? t->total : 1ll << 30; }
 
-bool announce_http(Torrent* t, const std::string& url, bool first, std::vector<sockaddr_in>& peers, int* interval) {
+void tracker_answered(Torrent* t, const std::string& url, bool first, bool ok, const std::vector<sockaddr_in>& peers = {}, int interval = 0) {
+	if (first) dlog("tracker %s: %s, %zu peers", url.c_str(), ok ? "ok" : "no answer", peers.size());
+	std::lock_guard<std::mutex> lock(t->trk_m);
+	t->tracker_peers.insert(t->tracker_peers.end(), peers.begin(), peers.end());
+	if (interval > 0 && (t->tracker_interval == 0 || interval < t->tracker_interval)) t->tracker_interval = interval;
+}
+
+void announce_http(Torrent* t, const std::string& url, bool first) {
 	std::string u = url + (url.find('?') == std::string::npos ? "?" : "&");
 	u += "info_hash=" + pct_encode(std::string(reinterpret_cast<const char*>(t->ih), 20));
 	u += "&peer_id=" + pct_encode(impl().peer_id);
 	u += "&port=" + std::to_string(announce_port()) + "&uploaded=0&downloaded=0&left=" + std::to_string(bytes_left(t));
 	u += "&compact=1&numwant=200";
 	if (first) u += "&event=started";
-	HttpResponse r = http_get(u, 15, &t->stopped);
-	if (!r.ok()) return false;
+	// Not with the app's usual name, which starts as a browser's does: many trackers turn browsers away (403).
+	HttpResponse r = http_get(u, 10, &t->stopped, {"User-Agent: Stremio-PS5/1.0"});
 	BValue d;
-	if (!bdecode(r.body, d) || !d.is_dict() || d.get("failure reason")) return false;
+	if (!r.ok() || !bdecode(r.body, d) || !d.is_dict() || d.get("failure reason")) return tracker_answered(t, url, first, false);
+	std::vector<sockaddr_in> peers;
 	if (const BValue* p = d.get("peers")) {
 		if (p->is_str()) {
 			parse_compact(p->s, peers);
@@ -1638,87 +1737,123 @@ bool announce_http(Torrent* t, const std::string& url, bool first, std::vector<s
 			}
 		}
 	}
-	*interval = int(d.get_int("interval", 0));
-	return true;
+	tracker_answered(t, url, first, true, peers, int(d.get_int("interval", 0)));
 }
 
-bool udp_exchange(Torrent* t, int fd, const std::string& req, std::string& resp, uint32_t tid) {
-	for (int attempt = 0; attempt < 2; attempt++) {
-		if (send(fd, req.data(), req.size(), 0) < 0) return false;
-		double until = now_seconds() + 4 + attempt * 4;
-		while (now_seconds() < until) {
-			if (t->stopped) return false;
-			pollfd pf{fd, POLLIN, 0};
-			if (poll(&pf, 1, 250) <= 0) continue;
-			char buf[4096];
-			ssize_t n = recv(fd, buf, sizeof(buf), 0);
-			if (n < 8) continue;
-			if (be32(buf + 4) != tid) continue;
-			resp.assign(buf, size_t(n));
+// Asks all UDP trackers at once and takes the answers as they come: the many that are gone hold nobody up.
+void announce_udp(Torrent* t, const std::vector<std::string>& urls, bool first) {
+	struct Ask {
+		std::string url;
+		int fd = -1;
+		uint32_t tid = 0;
+		std::string req;         // what was asked last, to ask it again when nothing comes
+		bool announced = false;  // it said hello, now for the peers
+		double since = now_seconds(), sent = 0;
+	};
+	std::vector<Ask> asks;
+	const auto ask = [](Ask& a) {
+		send(a.fd, a.req.data(), a.req.size(), 0);
+		a.sent = now_seconds();
+	};
+	// Takes an answer. True when that was the last this tracker has to say.
+	const auto hear = [&](Ask& a) {
+		char buf[4096];
+		const ssize_t got = recv(a.fd, buf, sizeof(buf), 0);
+		if (got < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {  // nobody there
+			tracker_answered(t, a.url, first, false);
 			return true;
 		}
-	}
-	return false;
-}
-
-bool announce_udp(Torrent* t, const std::string& url, bool first, std::vector<sockaddr_in>& peers, int* interval) {
-	// udp://host:port[/announce]
-	std::string rest = url.substr(6);
-	size_t slash = rest.find('/');
-	if (slash != std::string::npos) rest = rest.substr(0, slash);
-	size_t colon = rest.rfind(':');
-	if (colon == std::string::npos) return false;
-	std::string host = rest.substr(0, colon), port = rest.substr(colon + 1);
-	addrinfo hints{}, *res = nullptr;
-	hints.ai_family = AF_INET;
-	hints.ai_socktype = SOCK_DGRAM;
-	if (getaddrinfo(host.c_str(), port.c_str(), &hints, &res) != 0 || !res) return false;
-	sockaddr_in to = *reinterpret_cast<sockaddr_in*>(res->ai_addr);
-	freeaddrinfo(res);
-	int fd = socket(AF_INET, SOCK_DGRAM, 0);
-	if (fd < 0) return false;
-	bool ok = false;
-	if (connect(fd, reinterpret_cast<sockaddr*>(&to), sizeof(to)) == 0) {
-		uint32_t tid;
-		random_bytes(&tid, 4);
-		std::string req;
-		put64(req, 0x41727101980ull);
-		put32(req, 0);  // connect
-		put32(req, tid);
-		std::string resp;
-		if (udp_exchange(t, fd, req, resp, tid) && resp.size() >= 16 && be32(resp.data()) == 0) {
-			std::string conn = resp.substr(8, 8);
-			random_bytes(&tid, 4);
-			uint32_t key;
-			random_bytes(&key, 4);
-			req.clear();
-			req += conn;
-			put32(req, 1);  // announce
-			put32(req, tid);
-			req.append(reinterpret_cast<const char*>(t->ih), 20);
-			req += impl().peer_id;
-			put64(req, 0);                       // downloaded
-			put64(req, uint64_t(bytes_left(t)));  // left
-			put64(req, 0);                       // uploaded
-			put32(req, first ? 2 : 0);           // event: started / none
-			put32(req, 0);                       // ip
-			put32(req, key);
-			put32(req, 200);  // num want
-			int port = announce_port();
-			req += char(port >> 8), req += char(port & 0xff);
-			if (udp_exchange(t, fd, req, resp, tid) && resp.size() >= 20 && be32(resp.data()) == 1) {
-				*interval = int(be32(resp.data() + 8));
-				parse_compact(resp.substr(20), peers);
-				ok = true;
+		if (got < 8 || be32(buf + 4) != a.tid) return false;
+		const uint32_t action = be32(buf);
+		if (action == 1 && a.announced && got >= 20) {
+			std::vector<sockaddr_in> peers;
+			parse_compact(std::string(buf + 20, size_t(got) - 20), peers);
+			tracker_answered(t, a.url, first, true, peers, int(be32(buf + 8)));
+			return true;
+		}
+		if (action == 3) {  // it says no
+			tracker_answered(t, a.url, first, false);
+			return true;
+		}
+		if (action != 0 || a.announced || got < 16) return false;
+		a.announced = true;
+		random_bytes(&a.tid, 4);
+		uint32_t key;
+		random_bytes(&key, 4);
+		a.req.assign(buf + 8, 8);  // the connection id
+		put32(a.req, 1);  // announce
+		put32(a.req, a.tid);
+		a.req.append(reinterpret_cast<const char*>(t->ih), 20);
+		a.req += impl().peer_id;
+		put64(a.req, 0);                       // downloaded
+		put64(a.req, uint64_t(bytes_left(t)));  // left
+		put64(a.req, 0);                       // uploaded
+		put32(a.req, first ? 2 : 0);           // event: started / none
+		put32(a.req, 0);                       // ip
+		put32(a.req, key);
+		put32(a.req, 200);  // num want
+		const int port = announce_port();
+		a.req += char(port >> 8), a.req += char(port & 0xff);
+		ask(a);
+		return false;
+	};
+	const auto take_answers = [&](int wait_ms) {
+		std::vector<pollfd> fds;
+		for (auto& a : asks) fds.push_back({a.fd, POLLIN, 0});
+		const int n = poll(fds.data(), nfds_t(fds.size()), wait_ms);
+		const double now = now_seconds();
+		for (size_t i = asks.size(); i-- > 0;) {
+			Ask& a = asks[i];
+			bool done = n > 0 && fds[i].revents && hear(a);
+			if (!done && now - a.since > 10) {
+				tracker_answered(t, a.url, first, false);
+				done = true;
+			}
+			if (done) {
+				close(a.fd);
+				asks.erase(asks.begin() + long(i));
+			} else if (now - a.sent > 3) {
+				ask(a);
 			}
 		}
+	};
+	for (auto& url : urls) {
+		if (t->stopped) break;
+		// udp://host:port[/announce]
+		const std::string host_port = url.substr(6, url.find('/', 6) - 6);
+		const size_t colon = host_port.rfind(':');
+		addrinfo hints{}, *res = nullptr;
+		hints.ai_family = AF_INET;
+		hints.ai_socktype = SOCK_DGRAM;
+		int fd = -1;
+		if (colon != std::string::npos &&
+		    getaddrinfo(host_port.substr(0, colon).c_str(), host_port.substr(colon + 1).c_str(), &hints, &res) == 0 && res) {
+			fd = socket(AF_INET, SOCK_DGRAM, 0);
+			if (fd >= 0 && connect(fd, res->ai_addr, res->ai_addrlen) != 0) close(fd), fd = -1;
+		}
+		if (res) freeaddrinfo(res);
+		if (fd < 0) {
+			tracker_answered(t, url, first, false);
+			continue;
+		}
+		set_nonblocking(fd);
+		Ask a;
+		a.url = url, a.fd = fd;
+		random_bytes(&a.tid, 4);
+		put64(a.req, 0x41727101980ull);
+		put32(a.req, 0);  // connect
+		put32(a.req, a.tid);
+		ask(a);
+		asks.push_back(std::move(a));
+		take_answers(0);
 	}
-	close(fd);
-	return ok;
+	while (!asks.empty() && !t->stopped) take_answers(250);
+	for (auto& a : asks) close(a.fd);
 }
 
 // Asks the router (UPnP) to forward our port to the PS5, once per run, so
-// peers behind their own routers can connect to us.
+// peers behind their own routers can connect to us. Takes eight seconds when
+// no router answers, as most don't: on a thread of its own.
 void map_port() {
 #ifdef HAVE_UPNP
 	Impl& I = impl();
@@ -1769,44 +1904,46 @@ void unmap_port() {
 #endif
 }
 
-void tracker_worker(std::shared_ptr<Torrent> t, int worker) {
-	Torrent* tp = t.get();
-	// One-time set-up, beside the first announces: the router mapping first
-	// (so the trackers get a port that works), the DHT's first nodes.
-	if (worker == 0 && !impl().map_started.exchange(true)) map_port();
-	if (worker == kTrackerThreads - 1 && !impl().boot_started.exchange(true)) resolve_bootstrap();
-	int round = 0;
-	while (!tp->stopped) {
-		std::vector<std::string> list;
-		{
-			std::lock_guard<std::mutex> lock(tp->trk_m);
-			list = tp->trackers;
-		}
-		int min_interval = 0;
-		if (!tp->idle) {
-			for (size_t i = size_t(worker); i < list.size() && !tp->stopped; i += kTrackerThreads) {
-				std::vector<sockaddr_in> peers;
-				int interval = 0;
-				bool ok = starts_with(list[i], "udp://") ? announce_udp(tp, list[i], round == 0, peers, &interval)
-				                                         : announce_http(tp, list[i], round == 0, peers, &interval);
-				if (ok) {
-					std::lock_guard<std::mutex> lock(tp->trk_m);
-					tp->tracker_peers.insert(tp->tracker_peers.end(), peers.begin(), peers.end());
-					if (interval > 0 && (min_interval == 0 || interval < min_interval)) min_interval = interval;
-				}
-				if (round == 0)
-					dlog("tracker %s: %s, %zu peers", list[i].c_str(), ok ? "ok" : "no answer", peers.size());
+void tracker_loop(std::shared_ptr<Torrent> shared) {
+	Torrent* t = shared.get();
+	bool first = true;
+	while (!t->stopped) {
+		if (!t->idle) {
+			std::vector<std::string> web, udp;
+			{
+				std::lock_guard<std::mutex> lock(t->trk_m);
+				for (auto& u : t->trackers) (starts_with(u, "udp://") ? udp : web).push_back(u);
+				t->tracker_interval = 0;
 			}
-			round++;
+			// The ones on the web two at a time, beside the UDP ones: on the console curl starts a thread with an 8 MB
+			// stack for each name it looks up, and there is room for few of those.
+			std::atomic<size_t> next{0};
+			const auto ask_web = [&] {
+				for (size_t i; !t->stopped && (i = next++) < web.size();) announce_http(t, web[i], first);
+			};
+			std::vector<SmallThread> helpers;
+			try {
+				while (helpers.size() < std::min<size_t>(2, web.size())) helpers.emplace_back(ask_web);
+			} catch (const std::system_error&) {  // no thread to be had: here, after the others
+			}
+			announce_udp(t, udp, first);
+			if (helpers.empty()) ask_web();
+			for (auto& h : helpers) h.join();
+			first = false;
 		}
 		// Next round: in a minute while peers are short, else as the tracker
 		// asks (5 to 30 minutes).
+		int interval;
+		{
+			std::lock_guard<std::mutex> lock(t->trk_m);
+			interval = t->tracker_interval;
+		}
 		double start = now_seconds();
-		while (!tp->stopped) {
+		while (!t->stopped) {
 			double waited = now_seconds() - start;
-			double wait = tp->want_peers ? 60 : std::max(300, std::min(min_interval, 1800));
+			double wait = t->want_peers ? 60 : std::max(300, std::min(interval, 1800));
 			if (waited >= wait) break;
-			if (!wait_stoppable(tp, 1)) break;
+			if (!wait_stoppable(t, 1)) break;
 		}
 	}
 }
@@ -1826,6 +1963,13 @@ void ensure_running() {
 	I.peer_id = pid;
 	if (I.listen_fd < 0) open_listener();
 	I.net = SmallThread(net_loop);
+	try {
+		I.setup = SmallThread([] {
+			resolve_bootstrap();
+			map_port();
+		});
+	} catch (const std::system_error&) {  // no thread to be had: without the DHT and the router, then
+	}
 }
 
 }  // namespace
@@ -1861,6 +2005,7 @@ void Engine::shutdown() {
 	}
 	I.cv.notify_all();
 	if (I.net.joinable()) I.net.join();
+	if (I.setup.joinable()) I.setup.join();
 	unmap_port();
 	std::lock_guard<std::mutex> lock(I.mu);
 	I.running = false;
@@ -1913,7 +2058,7 @@ void Engine::start(const std::string& hex_in, const std::vector<std::string>& tr
 	}
 	dlog("torrent %s: starting with %zu trackers", hex.c_str(), trackers.size());
 	I.torrents.push_back(t);
-	for (int w = 0; w < kTrackerThreads; w++) t->tracker_threads.emplace_back([t, w] { tracker_worker(t, w); });
+	t->tracker_thread = SmallThread([t] { tracker_loop(t); });
 }
 
 bool Engine::wait_metadata(const std::string& hex, std::vector<FileInfo>& files, const std::atomic<bool>* cancel,
@@ -2054,15 +2199,29 @@ int Engine::read(const std::shared_ptr<Torrent>& t, int reader_id, int file_idx,
 		r->second = abs;
 	}
 	int piece = int(abs / t->plen);
+	int64_t in_piece = abs - int64_t(piece) * t->plen;
+	int64_t k = std::min<int64_t>({int64_t(n), t->piece_size(piece) - in_piece, f.size - pos});
 	while (!t->have[size_t(piece)]) {
+		// What is here of an unfinished piece can go to the player already (a piece can take ten seconds). It is checked
+		// when it is complete: should it turn out bad, the player has had a few bad blocks, and gets it whole the next time.
+		if (auto a = t->active.find(piece); a != t->active.end() && !t->suspects.count(piece)) {
+			const std::vector<uint8_t>& got = a->second.got;
+			size_t b = size_t(in_piece / kBlock);
+			while (b < got.size() && got[b]) b++;
+			const int64_t here = int64_t(b) * kBlock - in_piece;
+			if (here > 0) {
+				k = std::min(k, here);
+				memcpy(buf, a->second.data.data() + in_piece, size_t(k));
+				if (t->waiting == piece) t->waiting = -1;
+				return int(k);
+			}
+		}
 		t->waiting = piece;
 		if (t->stopped) return -2;
 		if (abort && abort->load()) return -1;
 		I.cv.wait_for(lock, std::chrono::milliseconds(100));
 	}
 	if (t->waiting == piece) t->waiting = -1;
-	int64_t in_piece = abs - int64_t(piece) * t->plen;
-	int64_t k = std::min<int64_t>({int64_t(n), t->piece_size(piece) - in_piece, f.size - pos});
 	int slot = t->slot_of[size_t(piece)];
 	memcpy(buf, t->memory.slot(slot) + in_piece, size_t(k));
 	t->slot_touch[size_t(slot)] = now_seconds();

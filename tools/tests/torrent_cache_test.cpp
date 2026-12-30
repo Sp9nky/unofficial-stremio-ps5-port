@@ -95,7 +95,7 @@ int main() {
 	g_limit = 1 << 30;
 	{
 		// The piece playback waits for: a slow peer has it all to itself, and the next peers copy it before anything else.
-		// They are not known to be fast yet, so they wait two seconds.
+		// In the first second nobody is known to be slow: they wait as long as fast ones do.
 		auto t = make(100, 32);
 		t->file = 0;
 		t->files.push_back({"film", t->total, 0});
@@ -138,10 +138,10 @@ int main() {
 		bt::pick(t.get(), early, now + 20.5);
 		assert(head(early) == 0);
 		const auto before = early->reqs.size();
-		bt::pick(t.get(), early, now + 20.8);
+		bt::pick(t.get(), early, now + 21.3);
 		assert(early->reqs[0].piece == 0 && early->reqs[0].begin == 0 && early->reqs.size() == before);
 		assert(early->out.size() > 250 * 17);  // told the peer: cancel is 17 bytes
-		assert(early->jumped_at == now + 20.8);
+		assert(early->jumped_at == now + 21.3);
 
 		// What has arrived counts block by block, from the reader on.
 		std::shared_ptr<bt::Torrent> shared(std::move(t));

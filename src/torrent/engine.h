@@ -5,8 +5,10 @@
 //     (Juliusz Chroboczek's dht library) and peer exchange;
 //   - fetches the torrent's metadata from the peers (BEP 9) when the addon
 //     only gives the info hash;
-//   - downloads the pieces just ahead of where the player reads, in order,
-//     asking several peers for the next blocks when they're late;
+//   - downloads the pieces just ahead of where the player reads, in order:
+//     fast peers get what is needed next, slow ones what is needed later,
+//     and late blocks are asked of someone else too;
+//   - hands the player what is here of a piece before the rest of it is;
 //   - keeps pieces in a rolling cache in memory, given back when nobody is
 //     watching: nothing of a video is written to the console's storage.
 //
