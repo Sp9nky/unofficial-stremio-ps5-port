@@ -1587,10 +1587,12 @@ void Session::watch_select_sub(int index)
 void Session::watch_load_addon_subtitles()
 {
     const std::string type = w_item_.type, vid = w_video_id_;
+    // Let subtitle addons match the exact file (OpenSubtitles hash, size, filename).
+    const std::string extras = subtitle_extras(w_stream_);
     std::vector<std::pair<std::string, std::string>> sources;
     for (const auto &a : addons_)
         if (a->supports("subtitles", type, vid))
-            sources.push_back({a->name, a->resource_url("subtitles", type, vid)});
+            sources.push_back({a->name, a->resource_url("subtitles", type, vid, extras)});
     const int gen = w_gen_;
     for (const auto &src : sources)
     {

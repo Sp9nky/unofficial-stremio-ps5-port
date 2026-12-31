@@ -263,6 +263,8 @@ std::vector<Stream> parse_streams(const json& j, const std::string& addon_name) 
 		st.file_must_include = str_array(jobj(s, "fileMustInclude"));
 		const json& bh = jobj(s, "behaviorHints");
 		st.filename = jstr(bh, "filename");
+		st.video_hash = jstr(bh, "videoHash");
+		st.video_size = static_cast<long long>(jnum(bh, "videoSize", 0));
 		st.binge_group = jstr(bh, "bingeGroup");
 		st.not_web_ready = jbool(bh, "notWebReady");
 		const json& req = jobj(jobj(bh, "proxyHeaders"), "request");
@@ -283,6 +285,19 @@ std::vector<Stream> parse_streams(const json& j, const std::string& addon_name) 
 		out.push_back(st);
 	}
 	return out;
+}
+
+std::string subtitle_extras(const Stream& st) {
+	std::string extras;
+	const auto add = [&](const char* key, const std::string& value) {
+		if (value.empty()) return;
+		if (!extras.empty()) extras += "&";
+		extras += std::string(key) + "=" + url_encode(value);
+	};
+	add("videoHash", st.video_hash);
+	if (st.video_size > 0) add("videoSize", std::to_string(st.video_size));
+	add("filename", st.filename);
+	return extras;
 }
 
 std::vector<SubtitleTrack> parse_subtitles(const json& j, const std::string& addon_name) {

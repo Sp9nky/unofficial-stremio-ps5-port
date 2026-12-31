@@ -93,6 +93,8 @@ struct Stream {
 	std::string nzb_url;                   // Usenet: the NZB file, with the providers to get the articles from
 	std::vector<std::string> nzb_servers;  // "nntps://user:pass@host:563/connections"
 	std::string filename;
+	std::string video_hash;        // behaviorHints.videoHash: OpenSubtitles hash for subtitle matching
+	long long video_size = 0;      // behaviorHints.videoSize: video file size in bytes
 	std::vector<std::string> file_must_include;  // regexes the played file's path must match (no fileIdx)
 	std::string binge_group;
 	bool not_web_ready = false;
@@ -102,6 +104,8 @@ struct Stream {
 };
 
 std::vector<Stream> parse_streams(const json& j, const std::string& addon_name);
+// The subtitle addon extras Stremio sends for a stream (videoHash, videoSize, filename).
+std::string subtitle_extras(const Stream& stream);
 
 struct SubtitleTrack {
 	std::string id, url, lang, label, addon;
