@@ -34,6 +34,7 @@ enum SettingIndex
     kSubSize,
     kAudioLangs,
     kAutoplay,
+    kRememberSource,
     kSkip,
     kUiSounds,
     kVrr,
@@ -160,6 +161,7 @@ void Session::load_prefs()
         if (prefs_.audio_langs.empty())
             prefs_.audio_langs = "eng";
         prefs_.autoplay_next = jbool(j, "autoplay_next", prefs_.autoplay_next);
+        prefs_.remember_source = jbool(j, "remember_source", prefs_.remember_source);
         prefs_.skip_buttons = jbool(j, "skip_buttons", prefs_.skip_buttons);
         prefs_.ui_sounds = jbool(j, "ui_sounds", prefs_.ui_sounds);
         prefs_.match_refresh = jbool(j, "match_refresh", prefs_.match_refresh);
@@ -184,6 +186,7 @@ json Session::prefs_json(const Prefs &p)
     j["subtitle_size"] = p.sub_size;
     j["audio_languages"] = p.audio_langs;
     j["autoplay_next"] = p.autoplay_next;
+    j["remember_source"] = p.remember_source;
     j["skip_buttons"] = p.skip_buttons;
     j["ui_sounds"] = p.ui_sounds;
     j["match_refresh"] = p.match_refresh;
@@ -221,6 +224,16 @@ void Session::load_progress()
             p.stream_json = jstr(it.value(), "stream");
             p.stream_video_id = jstr(it.value(), "stream_video");
             p.up_next = jstr(it.value(), "up_next");
+            const json &ps = jobj(it.value(), "pref_source");
+            if (ps.is_object())
+            {
+                p.pref_binge = jstr(ps, "binge_group");
+                p.pref_addon = jstr(ps, "addon");
+                p.pref_res = jstr(ps, "resolution");
+                p.pref_name = jstr(ps, "name");
+                p.pref_hint = jstr(ps, "hint");
+                p.pref_folder = jstr(ps, "folder");
+            }
             progress_[it.key()] = p;
         }
     const json &w = jobj(j, "watched");
@@ -235,11 +248,27 @@ void Session::save_progress()
     json j;
     json items = json::object();
     for (const auto &kv : progress_)
-        items[kv.first] = json{{"type", kv.second.type},         {"name", kv.second.name},
-                               {"poster", kv.second.poster},     {"video_id", kv.second.video_id},
-                               {"time", kv.second.time},         {"duration", kv.second.duration},
-                               {"updated", kv.second.updated},   {"stream", kv.second.stream_json},
-                               {"stream_video", kv.second.stream_video_id}, {"up_next", kv.second.up_next}};
+    {
+        json item{{"type", kv.second.type},
+                  {"name", kv.second.name},
+                  {"poster", kv.second.poster},
+                  {"video_id", kv.second.video_id},
+                  {"time", kv.second.time},
+                  {"duration", kv.second.duration},
+                  {"updated", kv.second.updated},
+                  {"stream", kv.second.stream_json},
+                  {"stream_video", kv.second.stream_video_id},
+                  {"up_next", kv.second.up_next}};
+        if (!kv.second.pref_binge.empty() || !kv.second.pref_addon.empty() || !kv.second.pref_res.empty() ||
+            !kv.second.pref_name.empty() || !kv.second.pref_hint.empty() || !kv.second.pref_folder.empty())
+            item["pref_source"] = json{{"binge_group", kv.second.pref_binge},
+                                       {"addon", kv.second.pref_addon},
+                                       {"resolution", kv.second.pref_res},
+                                       {"name", kv.second.pref_name},
+                                       {"hint", kv.second.pref_hint},
+                                       {"folder", kv.second.pref_folder}};
+        items[kv.first] = std::move(item);
+    }
     j["items"] = items;
     j["watched"] = json(std::vector<std::string>(watched_.begin(), watched_.end()));
     save_json(profile_file("progress.json"), j);
@@ -477,6 +506,9 @@ void Session::refresh_settings()
         "Preferred audio track language, in order, for example \"eng\" or \"gre, eng\". Type - to use the file's own default track.");
     set(kAutoplay, Kind::toggle, "Play next episode automatically", "", "Start the next episode when one ends.",
         prefs_.autoplay_next);
+    set(kRememberSource, Kind::toggle, "Remember chosen source per series", "",
+        "Keeps the release and source you picked for a series (such as aspect ratio, subfolder, or release group), pins it first when you return, and prefers it for auto-next.",
+        prefs_.remember_source);
     set(kSkip, Kind::toggle, "Skip intro and credits", "",
         "In a series: a button to skip the intro, and the next episode when the credits start. The times come from the file, "
         "or from IntroDB (introdb.app), which is asked by the episode's IMDb number.",
@@ -619,6 +651,11 @@ void Session::settings_activate(int row)
     }
     case kAutoplay:
         prefs_.autoplay_next = !prefs_.autoplay_next;
+        save_prefs();
+        cue(hui::audio::Cue::toggle);
+        break;
+    case kRememberSource:
+        prefs_.remember_source = !prefs_.remember_source;
         save_prefs();
         cue(hui::audio::Cue::toggle);
         break;

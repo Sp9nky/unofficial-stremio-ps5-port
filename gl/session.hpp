@@ -10,6 +10,7 @@
 #pragma once
 
 #include "art.hpp"
+#include "stream_pick.hpp"
 #include "stream_tests.hpp"
 #include "content.hpp"
 #include "ime.hpp"
@@ -335,6 +336,7 @@ class Session
     void resume_play(const Title &title, const Item &item);
     void start_remembered_stream();
     bool saved_stream(const std::string &item_id, const std::string &video_id, ::Stream *out) const;
+    SavedSource saved_source_for(const std::string &item_id) const;
     std::string next_episode_id() const;
     bool boot_check(double seconds) const;
     // discover
@@ -596,6 +598,8 @@ class Session
     double launch_logged_ = 0;
     // the next episode, picked once its streams are in
     bool autoplay_pending_ = false;
+    int autoplay_tier_ = 0; // 0 = explicit user pick, 1..5 = match_saved_source tier, 6 = weak fallback
+    SavedSource autoplay_saved_;
     std::string autoplay_binge_, autoplay_addon_;
 
     // "See all" on the Board: which catalog Discover should open on.

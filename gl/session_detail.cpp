@@ -2,6 +2,7 @@
 // streams the addons offer for a film or an episode.
 
 #include "session.hpp"
+#include "stream_json.hpp"
 #include "usenet/usenet_stream.h"
 
 #include <algorithm>
@@ -165,8 +166,26 @@ Stream view_of(const ::Stream &st)
     // The stream's own name, as Stremio lists it: "[RD+] Name", "[RD download] Name" (a debrid addon's mark of what
     // is cached). The addon's name when the stream has none.
     v.name = !first_line(st.name).empty() ? first_line(st.name) : st.addon;
-    // The release name: the file's own, else the first line of the description.
-    v.detail = !st.filename.empty() ? st.filename : first_line(st.description);
+    // The release name: the file's own (prefixed with batch subfolder when present so duplicate editions differ),
+    // else the first line of the description.
+    if (!st.filename.empty())
+    {
+        std::string fld = stream_folder(st);
+        if (!fld.empty())
+        {
+            if (fld.size() > 42)
+                fld = truncate_utf8(fld, 42) + "...";
+            v.detail = fld + " / " + st.filename;
+        }
+        else
+        {
+            v.detail = st.filename;
+        }
+    }
+    else
+    {
+        v.detail = first_line(st.description);
+    }
     if (v.detail.empty())
         v.detail = first_line(st.name);
     v.tags = tags_of(st);
@@ -203,6 +222,45 @@ std::string episode_title(const ::Video &v)
 Stream stream_view(const ::Stream &st)
 {
     return view_of(st);
+}
+
+SavedSource Session::saved_source_for(const std::string &item_id) const
+{
+    const auto it = progress_.find(item_id);
+    if (it == progress_.end())
+        return SavedSource();
+    const Progress &p = it->second;
+    SavedSource s;
+    s.binge_group = p.pref_binge;
+    s.addon = p.pref_addon;
+    s.resolution = p.pref_res;
+    s.name = p.pref_name;
+    s.hint = p.pref_hint;
+    s.folder = p.pref_folder;
+    if (!p.stream_json.empty() && (s.empty() || s.folder.empty()))
+    {
+        try
+        {
+            const ::Stream legacy = stream_from_json(json::parse(p.stream_json));
+            if (legacy.playable())
+            {
+                const SavedSource ls = saved_source_of(legacy);
+                if (s.empty())
+                {
+                    s = ls;
+                }
+                else if (legacy.binge_group == s.binge_group && !legacy.binge_group.empty())
+                {
+                    s.folder = ls.folder;
+                    s.hint = ls.hint;
+                }
+            }
+        }
+        catch (...)
+        {
+        }
+    }
+    return s;
 }
 
 bool Session::watched(const std::string &video_id) const
@@ -674,29 +732,70 @@ void Session::detail_refresh_streams()
             gone = true;
         else
             sorted.push_back(d_found_[i]);
-    // The next episode: a stream like the last one once the streams are in
-    // (same binge group, else the same addon, else the first).
+    // The next episode: match the series' saved source first (waiting for all addons before weak fallbacks).
     if (autoplay_pending_)
     {
-        int pick = -1;
-        for (std::size_t i = 0; i < sorted.size() && pick < 0; ++i)
-            if (!autoplay_binge_.empty() && sorted[i].binge_group == autoplay_binge_)
-                pick = static_cast<int>(i);
         const bool all = d_answered_ >= d_pending_;
-        if (pick < 0 && all)
+        int pick = -1;
+        int tier = 0;
+        if (prefs_.remember_source)
+        {
+            SavedSource saved = autoplay_saved_;
+            if (saved.empty())
+                saved = saved_source_for(d_item_.id);
+            pick = match_saved_source(sorted, saved, all, &tier);
+        }
+        else
+        {
             for (std::size_t i = 0; i < sorted.size() && pick < 0; ++i)
-                if (sorted[i].addon == autoplay_addon_)
+                if (!autoplay_binge_.empty() && sorted[i].binge_group == autoplay_binge_)
+                {
                     pick = static_cast<int>(i);
+                    tier = 1;
+                }
+            if (pick < 0 && all)
+                for (std::size_t i = 0; i < sorted.size() && pick < 0; ++i)
+                    if (sorted[i].addon == autoplay_addon_)
+                    {
+                        pick = static_cast<int>(i);
+                        tier = 5;
+                    }
+        }
         if (pick < 0 && all && !sorted.empty())
+        {
             pick = 0;
+            tier = 6;
+        }
         if (pick >= 0)
         {
             autoplay_pending_ = false;
-            play_stream(sorted[static_cast<std::size_t>(pick)]);
+            autoplay_tier_ = tier;
+            const ::Stream &picked = sorted[static_cast<std::size_t>(pick)];
+            dlog("autoplay: picked index %d (tier %d) from %s [%s]", pick, tier, picked.addon.c_str(), stream_folder(picked).c_str());
+            play_stream(picked);
         }
         else if (all)
         {
             autoplay_pending_ = false;
+            autoplay_tier_ = 0;
+        }
+    }
+    // Pin a strong match for the remembered source (tier 1-2) to index 0 when returning to a series without manual filters.
+    bool pinned_saved = false;
+    if (prefs_.remember_source && detail.series && !autoplay_pending_ && d_addon_.empty() && d_quality_.empty())
+    {
+        const SavedSource saved = saved_source_for(d_item_.id);
+        int tier = 0;
+        const int idx = match_saved_source(sorted, saved, false, &tier);
+        if (idx >= 0 && tier <= 2)
+        {
+            if (idx > 0)
+            {
+                ::Stream best = std::move(sorted[static_cast<std::size_t>(idx)]);
+                sorted.erase(sorted.begin() + idx);
+                sorted.insert(sorted.begin(), std::move(best));
+            }
+            pinned_saved = true;
         }
     }
     // What the pickers leave: the addon first, then the resolutions that addon has.
@@ -721,9 +820,14 @@ void Session::detail_refresh_streams()
         if (by_quality[i])
             d_streams_.push_back(kept[i]);
     detail_test(d_streams_);
-    for (const ::Stream &st : d_streams_)
+    for (std::size_t i = 0; i < d_streams_.size(); ++i)
     {
+        const ::Stream &st = d_streams_[i];
         detail.streams.push_back(view_of(st));
+        if (pinned_saved && i == 0 && d_addon_.empty() && d_quality_.empty())
+            detail.streams.back().tags = detail.streams.back().tags.empty()
+                                             ? std::string("Saved source")
+                                             : std::string("Saved source  \xC2\xB7  ") + detail.streams.back().tags;
         const Tested t = tested(st);
         detail.streams.back().test = t == Tested::testing ? Stream::Test::testing : t == Tested::there ? Stream::Test::there : Stream::Test::none;
     }

@@ -116,6 +116,7 @@ void Session::detail_play(int index)
     if (index < 0 || index >= static_cast<int>(d_streams_.size()))
         return;
     autoplay_pending_ = false;
+    autoplay_tier_ = 0; // explicit user pick updates saved source for this series
     play_stream(d_streams_[static_cast<std::size_t>(index)]);
 }
 
@@ -174,6 +175,8 @@ void Session::play_stream(const ::Stream &st)
     w_video_id_ = d_video_id_;
     w_stream_ = st;
     // Remembered, so that Continue Watching can play this same stream again.
+    const int pick_tier = autoplay_tier_;
+    autoplay_tier_ = 0;
     {
         Progress &p = progress_[w_item_.id];
         p.type = w_item_.type;
@@ -181,6 +184,18 @@ void Session::play_stream(const ::Stream &st)
         p.poster = w_item_.poster;
         p.stream_json = stream_to_json(st).dump();
         p.stream_video_id = w_video_id_;
+        // Save preferred source on explicit pick (tier 0) or strong auto-next match (tier 1-2).
+        // Weak auto-next fallbacks do not overwrite the user's saved preference.
+        if (prefs_.remember_source && detail.series && pick_tier <= 2)
+        {
+            const SavedSource ss = saved_source_of(st);
+            p.pref_binge = ss.binge_group;
+            p.pref_addon = ss.addon;
+            p.pref_res = ss.resolution;
+            p.pref_name = ss.name;
+            p.pref_hint = ss.hint;
+            p.pref_folder = ss.folder;
+        }
         save_progress();
     }
 
@@ -1684,6 +1699,10 @@ void Session::watch_next_episode()
         }
 
     autoplay_pending_ = true;
+    autoplay_tier_ = 0;
+    autoplay_saved_ = saved_source_for(w_item_.id);
+    if (autoplay_saved_.empty())
+        autoplay_saved_ = saved_source_of(w_stream_);
     autoplay_binge_ = w_stream_.binge_group;
     autoplay_addon_ = w_stream_.addon;
     std::string heading = "S" + std::to_string(next.season) + " E" + std::to_string(next.episode);
