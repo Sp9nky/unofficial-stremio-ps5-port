@@ -39,6 +39,8 @@ struct Progress
     std::string stream_json, stream_video_id;
     // The episode after the one that was just finished, until something of it is watched.
     std::string up_next;
+    // Preferred stream source for this series (updated on explicit picks and strong auto-next matches).
+    std::string pref_binge, pref_addon, pref_res, pref_name, pref_hint, pref_folder;
 };
 
 struct Prefs
@@ -50,6 +52,7 @@ struct Prefs
     std::string sub_size = "sub-m";
     std::string audio_langs = "eng"; // preferred audio track; "-": none (the file's own default track)
     bool autoplay_next = true;
+    bool remember_source = true; // keep the chosen release/source per series and pin it on return
     bool skip_buttons = true; // "Skip intro" and the next episode at the credits
     bool ui_sounds = true; // the interface's soft sounds
     bool match_refresh = true; // on a VRR link, present at a multiple of the video's frame rate (gl/vrr.cpp)
